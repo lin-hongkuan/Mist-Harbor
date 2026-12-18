@@ -1,6 +1,7 @@
 import { cast } from './cast.ts'
 import type { Frame, Replay, ReplayEvent, Item } from './replayTypes.ts'
-import { describe, numberOf } from './words.ts'
+import { revealEvent } from './panels.ts'
+import { chapterName,describe,numberOf } from './words.ts'
 
 // Keep the viewer_studio reader vocabulary, but derive everything visible
 // from this replay. New items first become selectable when introduced.
@@ -70,7 +71,6 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
   const get=(id:string)=>document.getElementById(id)!
   const rounds=get('rounds'), events=get('event-list'), entity=get('entity-kv')
   const picker=get('entity-select') as HTMLSelectElement
-  const fill=get('dossier-rule-fill')
   let film:Replay, frame:Frame
   let chapter=-1, event=-2, previousItem:Item|undefined, previousLocation='', previousId='', choices=''
   let rows=new Map<number,HTMLButtonElement>()
@@ -98,18 +98,17 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
     rounds.replaceChildren(...film.chapters.map(c=>{
       const chip=action('round-chip','',()=>jump(c.index))
       chip.dataset.round=String(c.index+1)
-      chip.title='第 '+(c.index+1)+' 轮 · '+c.title
+      chip.title=chapterName(c.index)+' · '+c.title
       chip.setAttribute('aria-label',chip.title)
-      chip.append(node('b','',numberOf(c.index+1)),node('span','round-chip-count',(c.lastEvent-c.firstEvent+1)+' 事件'))
+      chip.textContent=numberOf(c.index+1)
       return chip
     }))
   }
   function renderChapter(index:number) {
     chapter=index
     const c=film.chapters[index], count=c.lastEvent-c.firstEvent+1
-    get('dossier-folio').textContent=numberOf(index+1)+' / '+numberOf(film.chapters.length)
-    get('dossier-meta').textContent='第 '+(index+1)+' 轮 · '+count+' 个事件 · '+c.start.toFixed(2)+'–'+c.end.toFixed(2)+'s'
-    get('event-count').textContent=count+' 条'
+    get('dossier-folio').textContent=chapterName(index)
+    get('event-count').textContent=String(count)
     Array.from(rounds.children).forEach((el,i)=>{
       el.classList.toggle('active',i===index)
       el.classList.toggle('done',i<index)
@@ -122,11 +121,11 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
       const row=action('event','',()=>select(e.index))
       const main=node('span','event-main'), time=node('span','event-time',e.start.toFixed(1))
       time.append(node('i','','s'))
-      main.append(node('span','event-action',describe(e,film)),node('span','event-sub',e.id+' · '+e.action))
+      main.append(node('span','event-action',describe(e,film)))
       const change=delta(e)
       if(change)main.append(node('span','event-delta',change))
-      row.title=change||e.id
-      row.append(node('span','event-dot'),main,time)
+      row.title=[e.id,e.action,change].filter(Boolean).join(' · ')
+      row.append(node('span','event-dot',numberOf(e.index+1)),main,time)
       rows.set(e.index,row)
     }
     pages.set(index,rows)
@@ -143,12 +142,7 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
       if(active)row.setAttribute('aria-current','true')
       else row.removeAttribute('aria-current')
     }
-    // Never use scrollIntoView here. It would also move the enclosing novel.
-    const current=rows.get(index)
-    if(!current||!events.clientHeight)return
-    const rect=current.getBoundingClientRect(), viewport=events.getBoundingClientRect()
-    if(rect.top<viewport.top || rect.bottom>viewport.bottom)
-      events.scrollTop+=rect.top-viewport.top-(viewport.height-rect.height)/2
+    revealEvent()
   }
   function inspect() {
     const id=picker.value, item=frame.items[id]
@@ -157,8 +151,8 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
       previousId=''
       if(entity.firstChild && entity.firstElementChild?.classList.contains('entity-empty'))return
       const empty=node('div','entity-empty')
-      empty.append(node('span','entity-empty-title','选择实体查看当前时刻的状态'),
-        node('span','entity-empty-sub','可查看人员、艇只、物资和设施'))
+      empty.append(node('span','entity-empty-title','选择一位人物或一件物品'),
+        node('span','entity-empty-sub','位置和状态会随故事进度更新。'))
       entity.replaceChildren(empty)
       return
     }
@@ -171,8 +165,8 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
     card.append(top)
     if(item.properties.role)card.append(node('p','entity-role',String(item.properties.role)))
     const where=node('div','entity-where')
-    where.append(node('span','entity-where-key',move?'途中':'所在'),node('span','entity-where-val',place),
-      node('span','entity-where-id',move?move.path[move.segmentIndex]:holder))
+    where.title=move?move.path[move.segmentIndex]:holder
+    where.append(node('span','entity-where-key',move?'途中':'所在'),node('span','entity-where-val',place))
     card.append(where)
     const state=node('div','state-list')
     for(const [key,value] of Object.entries(item.state)) {
@@ -182,7 +176,7 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
     if(!state.childElementCount)state.append(node('div','state-empty','当前时刻没有可变状态'))
     entity.replaceChildren(card,state)
     if(item.type==='person'||item.type==='boat'||id==='medicine_box')
-      entity.append(action('round-chip','跟随 '+title(id),()=>follow(id)))
+      entity.append(action('follow-person','跟随 '+title(id),()=>follow(id)))
     previousId=id
     previousItem=item
     previousLocation=place
@@ -193,15 +187,12 @@ export function createDossier(jump:(index:number)=>void,select:(index:number)=>v
     frame=next
     if(chapter!==frame.chapterIndex)renderChapter(frame.chapterIndex)
     if(event!==frame.eventIndex)renderEvent(frame.eventIndex)
-    const c=film.chapters[chapter]
-    const progress=(frame.time-c.start)/(c.end-c.start||1)
-    fill.style.width=(100*Math.min(1,Math.max(0,progress))).toFixed(2)+'%'
     const list=Object.keys(frame.items)
     const signature=list.join('|')
     if(signature!==choices){
       const keep=picker.value
       choices=signature
-      picker.replaceChildren(new Option('— 选择实体 —',''))
+      picker.replaceChildren(new Option('选择人物、船只或设施',''))
       const groups=new Map<string,HTMLOptGroupElement>()
       for(const id of list){
         const type=frame.items[id].type

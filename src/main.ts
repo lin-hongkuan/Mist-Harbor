@@ -1,6 +1,9 @@
 import { guest } from './cast.ts'
 import './studio.css'
 import './style.css'
+import './reader.css'
+import './transport.css'
+import { bindPanels } from './panels.ts'
 import './walkHud.css'
 import { bookshelf } from './bookshelf.ts'
 import { createDossier } from './dossier.ts'
@@ -14,7 +17,7 @@ import { HarborAudio } from './audio.ts'
 import { Transport } from './transport.ts'
 import { staging } from './blocking.ts'
 import { icon as originalIcon } from './icons.ts'
-import { chapterName,describe,numberOf,stamp } from './words.ts'
+import { chapterName,describe,numberOf,readingBlocks,stamp } from './words.ts'
 import { actors,landmarks,subjects } from './director.ts'
 import { arrivals } from './visitor/walk.ts'
 import { study, gouache } from './weather/gouache.ts'
@@ -25,6 +28,7 @@ const btn = (id:string)=>el<HTMLButtonElement>(id)
 const slider=el<HTMLInputElement>('time')
 const volume=el<HTMLInputElement>('volume')
 const canvas=el<HTMLCanvasElement>('sea')
+const stage=document.querySelector<HTMLElement>('.theatre')!
 const options=new URLSearchParams(location.search)
 const software=options.get('renderer')==='cpu'
 const article=el('article'), reader=el('novel'), menu=el('popover')
@@ -73,6 +77,7 @@ let dirty=true, muted=false, ready=false
 let last=0,lastChapter=-1,lastEvent=-2, loopId=0,due=0,settleUntil=0
 let remarkTimer=0
 let scrolls=new Map<number,number>()
+const panels=bindPanels(rememberScroll,restoreScroll)
 const chapterText=new Map<number,HTMLElement[]>()
 const dossier=createDossier(jumpChapter,i=>{player.select(i);controls();redraw()},
   id=>world.camera.setMode('follow',id))
@@ -85,7 +90,8 @@ function chooseMode(mode:CameraMode) {
 for(const [index,id] of modeIds.entries()){
   const label=modes[id], key=String(index+1)
   const b=button('',()=>chooseMode(id),'mode-btn')
-  b.append(element('span',label,'mode-label'),element('span',key,'mode-key'))
+  if(id==='walk')b.innerHTML=icon('stroll')
+  b.append(element('span',label,'mode-label'))
   b.title=(id==='walk'?'旅人 · '+guest:label+'视角')+' ('+key+')'
   b.id=id==='cinematic'?'mode':'mode-'+id
   b.dataset.mode=id
@@ -97,6 +103,7 @@ for(const [id,symbol] of presets){
   b.dataset.preset=id
   b.innerHTML=icon(symbol)
   b.title=landmarks[id]().name
+  b.dataset.label=b.title
   b.setAttribute('aria-label','机位：'+b.title)
   el('viewrail').insertBefore(b,btn('points'))
 }
@@ -107,10 +114,10 @@ function reading(){
 function rememberScroll() {
   // A hidden article reports zero even when its last visible position was deep
   // into a chapter. Switching chapters in cinema mode must not erase it.
-  if(lastChapter>=0 && reading()) scrolls.set(lastChapter,article.scrollTop)
+  if(lastChapter>=0 && reading() && panels.reading()) scrolls.set(lastChapter,article.scrollTop)
 }
 function restoreScroll() {
-  if(reading()) article.scrollTop=scrolls.get(lastChapter)??0
+  if(reading() && panels.reading()) article.scrollTop=scrolls.get(lastChapter)??0
 }
 function syncChapter() {
   const index=player.frame.chapterIndex
@@ -118,13 +125,18 @@ function syncChapter() {
   rememberScroll()
   lastChapter=index
   const c=film.chapters[index]
-  el('ordinal').textContent=numberOf(index+1)
+  el('ordinal').textContent=chapterName(index)
   el('tl-round-title').textContent=c.title
   el('heading').textContent=c.title
+  const next=film.chapters[index+1]
+  const end=btn('continueStory')
+  end.textContent=next?'下一章　'+next.title+'　›':'回到开篇　↺'
+  end.title=next?'跳到下一章':'回到第一章'
+  end.onclick=()=>jumpChapter(next?.index??0)
   let nodes=chapterText.get(index)
   if(!nodes){
     const paragraphs=c.paragraphs.length?c.paragraphs:['这份只读轨迹没有附带小说原文。']
-    nodes=paragraphs.map(p=>element('p',p))
+    nodes=paragraphs.flatMap(readingBlocks).map(p=>element('p',p))
     chapterText.set(index,nodes)
   }
   el('prose').replaceChildren(...nodes)
@@ -139,12 +151,18 @@ function syncChapter() {
 function configure() {
   lastChapter=-1; lastEvent=-2; scrolls=new Map()
   chapterText.clear()
-  el('title').textContent=film.title
-  el('title').hidden=film.title===document.querySelector('.brand-mark')?.textContent
-  el('case-info').textContent='旧盐港　/　'+film.chapters.length+' 章　·　'+film.events.length+' 件事'
+  panels.story()
   dossier.configure(film)
+  const library=bookshelf({rounds:film.chapters})
+  btn('openCast').onclick=()=>{
+    if(!ready)return
+    closeMenu()
+    world.camera.stopInput()
+    library.profiles(Math.max(0,lastChapter))
+  }
   document.title=film.title+' · Mist Harbor'
-  el('duration').textContent=stamp(film.duration)
+  el('duration').textContent=stamp(film.duration).slice(0,-2)
+  el('duration').title=stamp(film.duration)
   slider.max=String(Math.max(.001,film.duration))
   el('notches').replaceChildren(...film.events.map(e=>{
     const notch=element('i','','timeline-mark')
@@ -154,8 +172,8 @@ function configure() {
   }))
   el('chapters').replaceChildren(...film.chapters.map(c=>{
     const b=button('',()=>jumpChapter(c.index),'round-band-btn')
-    b.style.flex=Math.max(c.end-c.start,.8)+' 1 0'
-    b.append(element('span',numberOf(c.index+1),'round-band-num'),element('span',c.title,'round-band-title'),element('i','','round-band-fill'))
+    b.style.left=(100*c.start/Number(slider.max))+'%'
+    b.append(element('span',numberOf(c.index+1),'round-band-num'))
     b.title=chapterName(c.index)+' · '+c.title
     b.setAttribute('aria-label',b.title)
     return b
@@ -165,6 +183,7 @@ function configure() {
   redraw()
 }
 function controls() {
+  showControls()
   el('reel').classList.toggle('is-playing',player.playing)
   if (player.playing) glyph('play','pause','暂停 (空格)')
   else if (player.finished) glyph('play','replay','重新播放 (空格)')
@@ -216,7 +235,8 @@ function update() {
   const studio=world.camera.mode!=='walk'
   if(studio&&player.frame!==displayed){
     const label=stamp(time)
-    el('elapsed').textContent=label
+    const brief=label.slice(0,-2)
+    if(el('elapsed').textContent!==brief)el('elapsed').textContent=brief
     if(!player.seeking)slider.value=String(time)
     el('tl-fill').style.width=100*time/Number(slider.max)+'%'
     slider.setAttribute('aria-valuetext',label)
@@ -231,13 +251,12 @@ function update() {
     syncChapter()
     if(studio||reading())dossier.update(player.frame)
     displayed=player.frame
-    if(studio)paintBand()
   }
   const ch=film.chapters[player.frame.chapterIndex]
   if(i!==lastEvent) {
     lastEvent=i
-    el('count').textContent=numberOf(i+1)+' / '+numberOf(film.events.length)
-    el('current').textContent=i<0?'开场 · '+film.chapters[0].title:describe(film.events[i],film)
+    el('count').textContent=i<0?film.events.length+' 个事件':numberOf(i+1)+' / '+film.events.length
+    el('current').textContent=i<0?'开场':describe(film.events[i],film)
     btn('prev').disabled=i<0
     btn('next').disabled=i===film.events.length-1
     Array.from(el('notches').children).forEach((b,j)=>{
@@ -256,7 +275,7 @@ function update() {
     if(caption.dataset.event!==event.id){
       caption.dataset.event=event.id
       el('lt-title').textContent=describe(event,film)
-      el('lt-kicker').textContent='第 '+numberOf(ch.index+1)+' 轮　·　'+numberOf(event.index+1)+' / '+film.events.length
+      el('lt-kicker').textContent=chapterName(ch.index)+'　·　'+numberOf(event.index+1)+' / '+film.events.length
     }
     const span=Math.max(.64,event.end-event.start)
     el('lt-fill').style.width=(100*Math.min(1,(time-event.start)/span))+'%'
@@ -279,8 +298,7 @@ function update() {
   else el('compass').style.transform='rotate('+(-heading)+'rad)'
   if(el('cam-status').dataset.mode!==camera.mode){
     el('cam-status').dataset.mode=camera.mode
-    el('cam-status').classList.toggle('has-bar',camera.mode==='cinematic')
-    el('cam-mode').textContent=modes[camera.mode]
+    showControls()
     for(const b of el('modebar').querySelectorAll('button')){
       const active=b.dataset.mode===camera.mode
       b.classList.toggle('active',active)
@@ -289,15 +307,6 @@ function update() {
   }
   for(const b of el('viewrail').querySelectorAll<HTMLButtonElement>('button[data-preset]'))
     b.classList.toggle('active',camera.mode==='free'&&b.title===camera.label)
-}
-function paintBand(){
-  const {time,chapterIndex}=player.frame
-  const ch=film.chapters[chapterIndex]
-  const progress=Math.min(1,Math.max(0,(time-ch.start)/(ch.end-ch.start||1)))
-  el('cam-fill').style.width=100*progress+'%'
-  el('chapters').querySelectorAll<HTMLElement>('.round-band-fill').forEach((n,k)=>{
-    n.style.width=k===chapterIndex?100*progress+'%':k<chapterIndex?'100%':'0%'
-  })
 }
 const inserts:Record<string,string>={
   '后甲板':'load_cargo_onto_boat','东闸':'open_gate','东闸 · 合拢':'close_gate',
@@ -377,10 +386,12 @@ function play(direction:1|-1) {
 function step(d:1|-1) {player.step(d);controls();redraw()}
 function jumpChapter(i:number) {player.chapter(i);last=performance.now();controls();redraw()}
 function closeMenu() {
-  document.querySelector('[aria-expanded=true]')?.setAttribute('aria-expanded','false')
+  if(menu.dataset.owner)btn(menu.dataset.owner).setAttribute('aria-expanded','false')
+  if(menu.dataset.anchor)btn(menu.dataset.anchor).focus({preventScroll:true})
   menu.replaceChildren()
   menu.hidden=true
   delete menu.dataset.owner
+  delete menu.dataset.anchor
 }
 function openMenu(id:string,fill:()=>void) {
   const previous=menu.dataset.owner
@@ -389,14 +400,23 @@ function openMenu(id:string,fill:()=>void) {
   menu.hidden=false
   menu.dataset.owner=id
   btn(id).setAttribute('aria-expanded','true')
+  menu.classList.toggle('night',reader.classList.contains('dark'))
   fill()
-  const anchor=btn(id).getClientRects().length?btn(id):btn('walkOptions')
+  const anchor=btn(id).getClientRects().length?btn(id):btn(world.camera.mode==='walk'?'walkOptions':'more')
   const p=anchor.getBoundingClientRect(), w=menu.offsetWidth,h=menu.offsetHeight
-  const top=p.bottom+h+15>innerHeight ? Math.max(7,p.top-h-10):p.bottom+8
-  menu.style.top=top+'px'
-  menu.style.left=Math.max(8,Math.min(innerWidth-w-8,p.x+p.width/2-w/2))+'px'
+  const area=anchor.closest('.theatre,.dossier')?.getBoundingClientRect()
+  const left=area?area.left:0,right=area?area.right:innerWidth
+  const rail=id==='points'&&anchor.id===id
+  const top=rail?p.top-h/2:p.bottom+h+15>innerHeight?p.top-h-10:p.bottom+8
+  menu.style.top=Math.max(8,Math.min(innerHeight-h-8,top))+'px'
+  menu.style.left=Math.max(left+8,Math.min(right-w-8,rail?p.left-w-14:p.x+p.width/2-w/2))+'px'
   menu.scrollTop=0
-  menu.querySelector('.active')?.scrollIntoView({block:'nearest'})
+  const active=menu.querySelector<HTMLButtonElement>('.active')
+  if(id!=='quality')active?.scrollIntoView({block:'nearest'})
+  if(anchor.matches(':focus-visible')){
+    menu.dataset.anchor=anchor.id
+    ;(active??menu.querySelector('button'))?.focus({preventScroll:true})
+  }
 }
 function option(label:string,fn:()=>void,active=false) {
   const b=button(label,()=>{closeMenu();fn()},active?'active':'')
@@ -505,8 +525,48 @@ function guide() {
   for (const [key,text] of tips)dl.append(element('dt',key),element('dd',text))
   body.append(dl,element('p','时间轴显示世界时间。默认以 0.2 倍速放映。自由观察只改变视点，不会改变回放记录。'))
 }
+// Only fade the film chrome while the viewer is watching without input.
+// Dialogue, the reader and the walking controls remain independently usable.
+let hideTimer=0
+function showControls(){
+  if(stage.classList.contains('idle'))stage.classList.remove('idle')
+  window.clearTimeout(hideTimer)
+  if(!ready||!player.playing||world.camera.mode!=='cinematic')return
+  hideTimer=window.setTimeout(()=>{
+    if(!ready||!player.playing||world.camera.mode!=='cinematic')return
+    if(player.seeking||!menu.hidden||modal.open||stage.querySelector(':focus-visible'))return
+    stage.classList.add('idle')
+  },3600)
+}
 function bind() {
+  window.addEventListener('pointermove',showControls,{passive:true})
+  window.addEventListener('pointerdown',showControls,{passive:true})
+  window.addEventListener('keydown',showControls,true)
+  window.addEventListener('focusin',showControls)
+  document.addEventListener('click',e=>{
+    if(e.detail&&document.activeElement instanceof HTMLButtonElement)document.activeElement.blur()
+  })
+  menu.onkeydown=e=>{
+    const items=Array.from(menu.querySelectorAll('button'))
+    const current=items.indexOf(document.activeElement as HTMLButtonElement)
+    if(current<0)return
+    if(e.key==='Tab'){closeMenu();return}
+    const offset:Record<string,number>={ArrowDown:1,ArrowRight:1,ArrowUp:-1,ArrowLeft:-1,Home:-current,End:items.length-1-current}
+    if(!Object.hasOwn(offset,e.key))return
+    e.preventDefault()
+    e.stopPropagation()
+    items[(current+offset[e.key]+items.length)%items.length].focus()
+  }
   const click=(id:string,action:()=>void)=>{btn(id).onclick=()=>{if(ready)action()}}
+  click('more',()=>openMenu('more',()=>{
+    const tools=['points','toc','import','quality','keyboard','full','events','reset','reverse']
+    for(const id of tools){
+      const source=btn(id)
+      if(source.getClientRects().length)continue
+      const item=option(source.getAttribute('aria-label')!,()=>source.click())
+      item.insertAdjacentHTML('afterbegin',icon(source.dataset.icon??'list'))
+    }
+  }))
   click('walkMap',showMap)
   click('walkResume',()=>btn('play').click())
   click('walkOptions',()=>{
@@ -533,10 +593,10 @@ function bind() {
   click('quality',()=>openMenu('quality',()=>{
     menu.append(element('h3','画质与性能'))
     for(const [id,label,detail] of [
-      ['native','原画质','固定原始采样密度，保留阴影、倒影与抗锯齿'],
-      ['auto','自动平衡','持续掉帧时下调分辨率，稳定后回升'],
-      ['fine','精细','更高采样密度与更清晰的水面倒影'],
-      ['light','流畅','降低像素负担，简化后期与抗锯齿'],
+      ['native','原画质','固定分辨率和抗锯齿'],
+      ['auto','自动平衡','按帧率调整分辨率'],
+      ['fine','精细','增强采样和倒影'],
+      ['light','流畅','简化后期和抗锯齿'],
     ] as const){
       const button=option(label,()=>{
         world.setQuality(id)
@@ -547,12 +607,18 @@ function bind() {
     }
     menu.append(element('h3','光照'))
     for(const [mode,label] of [
-      ['base','基础光照'],['gi','漫反射回光'],['hdr','HDR 高光'],['full','HDR 与漫反射回光']
+      ['base','基础光照'],['gi','间接光'],['hdr','HDR 高光'],['full','HDR + 间接光']
     ]){
       if(!lightMode.capable&&(mode==='hdr'||mode==='full'))continue
       option(label,()=>{lightMode.set(mode);redraw()},mode===lightMode.active)
     }
-    if(!lightMode.capable)menu.append(element('h3','已保留原抗锯齿，未启用浮点色彩缓冲'))
+    if(!lightMode.capable)menu.append(element('h3','当前设备或模式未启用 HDR'))
+    if(study){
+      menu.append(element('h3','画风　·　P'))
+      for(const [i,label] of ['原色','水彩'].entries()){
+        option(label,()=>{gouache.value=i;redraw()},gouache.value===i)
+      }
+    }
   }))
   click('greet',()=>{
     const person=world.walk.nearby
@@ -592,6 +658,7 @@ function bind() {
   click('events',listEvents)
   click('reset',()=>{pause();player.seek(0);world.camera.resume();controls();redraw()})
   click('closeReader',()=>btn('book').click())
+  click('paperShade',()=>btn('book').click())
   click('points',()=>openMenu('points',()=>{
     menu.append(element('h3','跟随与特写'))
     for(const [id,[name]] of Object.entries(subjects)) option(name,()=>world.camera.observe(id),world.camera.tracking===id)
@@ -606,11 +673,13 @@ function bind() {
   click('typography',()=>openMenu('typography',()=>{
     menu.append(element('h3','正文字号'))
     for(const size of [14,15,17,19,22])option(size+' px',()=>{
-      const relative=article.scrollTop/article.scrollHeight
+      const relative=article.scrollTop/Math.max(1,article.scrollHeight)
       reader.style.setProperty('--size',size+'px')
       article.scrollTop=relative*article.scrollHeight
     },Math.round(parseFloat(getComputedStyle(el('prose').firstElementChild!).fontSize))===size)
-    option(reader.classList.contains('dark')?'浅色纸张':'深色纸张',()=>reader.classList.toggle('dark'))
+    menu.append(element('h3','纸张'))
+    const dark=reader.classList.contains('dark')
+    for(const [i,name] of ['浅色纸张','深色纸张'].entries())option(name,()=>reader.classList.toggle('dark',!!i),dark===!!i)
   }))
   click('book',()=>{
     closeMenu()
@@ -619,13 +688,14 @@ function bind() {
       world.camera.stopInput()
       main.classList.remove('clearHud')
       main.classList.toggle('walkReading')
-      if(reading())dossier.update(player.frame)
+      if(reading()){dossier.update(player.frame);panels.story()}
       restoreScroll()
       return
     }
     const hidden=main.classList.toggle('cinema')
     restoreScroll()
     glyph('book','book',hidden?'展开小说 (B)':'收起小说 (B)')
+    if(!hidden)panels.reveal()
     world.resize()
   })
   click('speed',()=>openMenu('speed',()=>{
@@ -664,7 +734,8 @@ function bind() {
     const chapter=film.chapters.findLast(c=>c.start<=t)??film.chapters[0]
     hover.hidden=false
     hover.textContent=stamp(t)+'　'+chapter.title
-    hover.style.left=Math.max(40,Math.min(box.width-40,x))+'px'
+    const half=hover.offsetWidth/2
+    hover.style.left=Math.max(half,Math.min(box.width-half,x))+'px'
   }
   slider.onpointerleave=()=>{hover.hidden=true}
   click('keyboard',guide);click('atlas',showMap);click('import',openFile)
@@ -690,12 +761,16 @@ function bind() {
   })
   window.addEventListener('resize',closeMenu)
   document.addEventListener('keydown',e=>{
-    if(!ready||modal.open||e.metaKey||e.ctrlKey||e.altKey)return
+    if(!ready||modal.open||el<HTMLDialogElement>('pages').open||e.metaKey||e.ctrlKey||e.altKey)return
     if(walkMenu.open){
       if(e.repeat||!['Space','Digit3','KeyM','KeyB','KeyG','KeyV','KeyH'].includes(e.code))return
       walkMenu.close()
     }
     const walking=world.camera.mode==='walk'
+    if(reading()&&innerWidth<=900&&e.key==='Escape'&&menu.hidden){
+      btn('book').click()
+      return
+    }
     if(study&&e.code==='KeyP'&&!e.repeat){
       gouache.value=1-gouache.value
       redraw()
@@ -722,6 +797,7 @@ function bind() {
     }
     if(walking&&['KeyM','KeyG','KeyL','Slash'].includes(e.code))main.classList.remove('clearHud')
     if(e.target instanceof HTMLInputElement&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+    if(e.target instanceof HTMLButtonElement&&e.code==='Space'&&e.target.matches(':focus-visible'))return
     if(e.target instanceof HTMLSelectElement)return
     if(e.code==='KeyG'&&!e.repeat){btn('quality').click();return}
     if(e.code==='KeyT'&&walking&&!reading()&&!main.classList.contains('clearHud')&&!e.repeat){btn('greet').click();return}
@@ -829,7 +905,7 @@ async function start() {
 function finishStart(){
   el('ui').hidden=false
   el('loader').classList.remove('busy')
-  if(reading())restoreScroll()
+  if(reading()){restoreScroll();panels.reveal()}
   sound.update(player.frame,world.camera.view,world.locate,player)
   update()
   dirty=false

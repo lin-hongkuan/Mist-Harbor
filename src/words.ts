@@ -35,3 +35,17 @@ export function stamp(t:number) {
 }
 export const numberOf=(v:number)=>String(v).padStart(2,'0')
 export const chapterName=(i:number)=>'第'+('一二三四五六七八九十'[i]??(i+1))+'章'
+
+// On a narrow page split a long paragraph at the full stop nearest its
+// middle. Keep punctuation and every source character in the same order.
+export function readingBlocks(paragraph:string):string[]{
+  if(paragraph.length<155)return [paragraph]
+  const mid=paragraph.length/2
+  let split=0
+  for(const mark of paragraph.matchAll(/[。！？][”’」』]?/g)){
+    const end=mark.index+mark[0].length
+    if(end<48||paragraph.length-end<48)continue
+    if(Math.abs(mid-end)<Math.abs(mid-split))split=end
+  }
+  return split?[paragraph.slice(0,split),paragraph.slice(split)]:[paragraph]
+}

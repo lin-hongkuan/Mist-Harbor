@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs'
 import { parseReplay } from '../src/replay.ts'
 import { sampleBundle } from '../tools/sample.mjs'
 import { cast,guest,neighbours } from '../src/cast.ts'
+import { readingBlocks } from '../src/words.ts'
 
 const path = new URL('../fixtures/mist-harbor.json', import.meta.url)
 const archive = JSON.parse(readFileSync(path, 'utf8'))
@@ -11,6 +12,7 @@ const film = parseReplay(archive)
 const payload = JSON.stringify(sampleBundle())
 const shipped = parseReplay(JSON.parse(payload))
 assert.equal(new Set([guest,...Object.values(cast),...neighbours]).size,40)
+for(const chapter of film.chapters)for(const p of chapter.paragraphs)assert.equal(readingBlocks(p).join(''),p)
 for(const [id,name] of Object.entries(cast)){
   assert.equal(world.instances.find(i=>i.id===id).name,name)
   assert(shipped.chapters.some(c=>c.paragraphs.some(line=>line.includes(name))),name)

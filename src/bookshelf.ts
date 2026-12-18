@@ -1,4 +1,5 @@
 import { cast,guest } from './cast.ts'
+import { chapterName,readingBlocks } from './words.ts'
 import './bookshelf.css'
 
 const crew:[keyof typeof cast,string,string][]=[
@@ -28,7 +29,7 @@ export function bookshelf(input:unknown){
     current=index
     profiles=people
     text.replaceChildren()
-    el('folio').textContent=people?'旧盐港　/　人物志':'第'+['一','二','三','四'][index]+'章'
+    el('folio').textContent=people?'旧盐港　/　人物志':chapterName(index)
     el('pageTitle').textContent=people?'港口的人们':chapters[index].title
     if(people){
       const roster=crew.map(([key,role,line])=>[cast[key],role,line])
@@ -40,7 +41,7 @@ export function bookshelf(input:unknown){
         card.append(head,line)
         text.append(card)
       }
-    }else for(const paragraph of chapters[index].paragraphs){
+    }else for(const paragraph of chapters[index].paragraphs.flatMap(readingBlocks)){
       const p=document.createElement('p')
       p.textContent=paragraph
       text.append(p)
@@ -65,4 +66,5 @@ export function bookshelf(input:unknown){
     if(e.key==='ArrowRight'&&current+1<chapters.length)show(current+1)
     if(e.key==='ArrowLeft'&&current>0)show(current-1)
   }
+  return {profiles:(chapter:number)=>show(chapter,true)}
 }

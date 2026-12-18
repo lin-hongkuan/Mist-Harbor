@@ -1,4 +1,8 @@
 const glyphs:Record<string,string>={
+  more:'<path d="M5 12h.1 M12 12h.1 M19 12h.1" stroke-width="3"/>',
+  people:'<circle cx="9" cy="8" r="3.6"/><path d="M2 20a7 7 0 0 1 14 0M15 5a3.6 3.6 0 0 1 0 7m2 2a6 6 0 0 1 5 6"/>',
+  boxes:'<path d="m12 2 9 5-9 5-9-5 9-5ZM3 7v10l9 5 9-5V7m-9 5v10m-5-17 9 5"/>',
+  stroll:'<circle cx="13" cy="4" r="1.65"/><path d="m5 13 2-4 5-2 4 4 3 1m-7-5-2 7 4 3 1 5M10 14l-2 5-3 2"/>',
   folder:'<path d="M3 18V5h7l2 3h9v3M2 19l3-8h17l-3 8z"/>',
   map:'<path d="M3 5l6-2 6 3 6-2v15l-6 2-6-3-6 2zM9 3v15m6-12v15"/>',
   keyboard:'<rect x="1.5" y="5.5" width="21" height="13" rx="2"/><path d="M5 9h.4m3.9 0h.4m4.1 0h.4m4.3 0h.4M5 12h.4m3.9 0h.4m4.1 0h.4m4.3 0h.4M8 15h8"/>',

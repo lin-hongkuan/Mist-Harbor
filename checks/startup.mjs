@@ -70,7 +70,7 @@ try{
   await page.getByRole('button',{name:'基础光照',exact:true}).click()
   await page.waitForFunction(()=>window.harbor.lightMode.active==='base')
   await page.keyboard.press('g')
-  await page.getByRole('button',{name:'HDR 与漫反射回光',exact:true}).click()
+  await page.getByRole('button',{name:'HDR + 间接光',exact:true}).click()
   await page.waitForFunction(()=>window.harbor.lightMode.active==='full')
   await page.waitForTimeout(900)
   // Opening a second tab must immediately start the ordinary film path.
