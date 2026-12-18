@@ -2,6 +2,8 @@ import * as T from 'three'
 import type { XYZ } from './atlas.ts'
 import { footprint, streetShade } from './weather/occlusion.ts'
 import { roomGLSL } from './weather/interior.ts'
+import { streetBounce,panels,bounceGLSL } from './weather/bounce.ts'
+import { lightMode } from './weather/lightMode.ts'
 import { layColour, prime, strokePosition, study, washes, washUniforms } from './weather/gouache.ts'
 
 /** The shadow camera, the sun in the sky and its reflection share a bearing. */
@@ -66,13 +68,16 @@ function finish(material: T.MeshLambertMaterial, vertexGlow: boolean) {
         vLamp = ${vertexGlow ? 'glow' : '0.'};
       `)
     program.uniforms.streetShade={value:streetShade()}
+    program.uniforms.streetIrradiance={value:streetBounce()}
+    program.uniforms.roomRadiance={value:panels}
+    program.uniforms.bounceGain=lightMode.bounce
     if(study)Object.assign(program.uniforms,washes(),{groundWash:{value:!!material.userData.groundWash}})
     const contacts=material.userData.occupants??[new T.Vector3(0,-100,0)]
     program.uniforms.occupants={value:contacts}
     const count='#define OCCUPANT_COUNT '+contacts.length+'\n'
     // Three supplies these geometry flags to the vertex stage only.
     const brushFlags=study?(program.instancing?'#define PAINT_CANOPY\n':program.skinning?'#define PAINT_COSTUME\n':''):''
-    program.fragmentShader = count + brushFlags + vary + washUniforms + '\nuniform sampler2D streetShade;\n' + hazeGLSL + roomGLSL + program.fragmentShader
+    program.fragmentShader = count + brushFlags + vary + washUniforms + '\nuniform sampler2D streetShade;\n' + hazeGLSL + bounceGLSL + roomGLSL + program.fragmentShader
       .replace('#include <shadowmap_pars_fragment>',`
         #include <shadowmap_pars_fragment>
         #include <shadowmask_pars_fragment>
@@ -136,7 +141,19 @@ function finish(material: T.MeshLambertMaterial, vertexGlow: boolean) {
           lit=mix(vec3(.427,.555,.591),vec3(.755,.828,.843),sky);
           lamp=vec3(0.);
         }
-        outgoingLight = saltLinear(max(lit,vec3(0.))) + lamp * pow(max(0.,1.-fade),1.55);
+        vec3 radiance=saltLinear(max(lit,vec3(0.)));
+        if(bounceGain>0. && fade<.89){
+          vec4 field=texture2D(streetIrradiance,streetUV);
+          float street=1.-smoothstep(3.,11.,abs(vHarbor.y-field.a*85.));
+          vec3 road=field.rgb*.43*street+.037*vec3(.8,.77,.69)*(1.-upper);
+          vec3 bounce=road;
+          if(interior>.0)bounce=mix(road,indirectRoom(vHarbor,outward)*.81,interior);
+          float skyLoss=min(.24,dot(field.rgb,vec3(.29,.39,.21)))*street*(1.-interior);
+          float weight=bounceGain*(1.-smoothstep(.10,.89,fade))*(1.-.68*sun);
+          float scatter=(1.-smoothstep(.1,.52,abs(vLamp)))*(1.-.59*smoothstep(.22,.70,max(radiance.r,radiance.g)));
+          radiance+=weight*scatter*(bounce*diffuseColor.rgb-radiance*skyLoss);
+        }
+        outgoingLight = radiance + lamp * pow(max(0.,1.-fade),1.55);
         if (opacity<.999) {
           vec2 pixel = floor(gl_FragCoord.xy);
           float mask = fract(52.982 * fract(dot(pixel,vec2(.06711056,.00583715))));

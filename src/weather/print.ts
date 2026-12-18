@@ -1,5 +1,6 @@
 import { BufferGeometry, Camera, DepthTexture, Float32BufferAttribute, Mesh, Scene, ShaderMaterial,
-  SRGBColorSpace, Vector2, WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer } from 'three'
+  SRGBColorSpace, LinearSRGBColorSpace, HalfFloatType, UnsignedByteType, Vector2, WebGLRenderTarget, type PerspectiveCamera, type WebGLRenderer } from 'three'
+import {prepareLight,lightMode} from './lightMode.ts'
 
 // Resolve the whole image once. Small shadow accents belong behind the
 // foreground shape. Depth rejects distant silhouettes and the horizon.
@@ -7,6 +8,7 @@ const finish=/* glsl */ `
   uniform sampler2D colourMap, depthMap;
   uniform vec2 pixel, clipPlanes;
   uniform bool economical;
+  uniform float hdr;
   varying vec2 uvFilm;
 
   float distanceAt(vec2 uv){
@@ -22,6 +24,7 @@ const finish=/* glsl */ `
   }
   vec3 halo(vec2 delta){
     vec3 c=texture2D(colourMap,uvFilm+delta).rgb;
+    c=min(c,vec3(1.+.52*hdr));
     return c*smoothstep(.57,.95,c.r)*smoothstep(.15,.62,c.g)*(1.-smoothstep(.37,.83,c.b));
   }
   void main(){
@@ -35,6 +38,11 @@ const finish=/* glsl */ `
       vec3 bound=.034*(p+.063);
       p+=clamp((p-mean)*.15,-bound,bound);
     }
+    // Compress highlights only after the lighting contributions have been
+    // added in linear space. Keep the low and middle paint values intact.
+    vec3 high=max(p-.54,vec3(0.));
+    vec3 mapped=p-high+high/(1.+3.*high);
+    p=mix(min(p,vec3(1.)),mapped,hdr);
     vec3 col=sRGBTransferOETF(vec4(p,1.)).rgb;
     float scale=clamp(4.35/d,.18,1.3)*pixel.x/pixel.y;
     vec2 w=pixel*clamp(2.9*scale,1.15,5.);
@@ -68,11 +76,14 @@ const finish=/* glsl */ `
   }
 `
 export function printPass(renderer:WebGLRenderer) {
-  const target=new WebGLRenderTarget(2,2,{samples:Math.min(4,renderer.capabilities.maxSamples),colorSpace:SRGBColorSpace,
+  const count=Math.min(4,renderer.capabilities.maxSamples)
+  const linear=prepareLight(renderer,count)
+  const target=new WebGLRenderTarget(2,2,{samples:count,type:linear?HalfFloatType:UnsignedByteType,
+    colorSpace:linear?LinearSRGBColorSpace:SRGBColorSpace,
     depthTexture:new DepthTexture(2,2),generateMipmaps:false})
   const pixel=new Vector2(),clip=new Vector2(),size=new Vector2()
   const material=new ShaderMaterial({
-    uniforms:{colourMap:{value:target.texture},depthMap:{value:target.depthTexture},pixel:{value:pixel},clipPlanes:{value:clip},economical:{value:false}},
+    uniforms:{colourMap:{value:target.texture},depthMap:{value:target.depthTexture},pixel:{value:pixel},clipPlanes:{value:clip},economical:{value:false},hdr:lightMode.hdr},
     vertexShader:'varying vec2 uvFilm;void main(){uvFilm=position.xy*.5+.5;gl_Position=vec4(position.xy,0.,1.);}',
     fragmentShader:finish,depthTest:false,depthWrite:false
   })

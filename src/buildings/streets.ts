@@ -1,4 +1,5 @@
 import type { Parcel } from '../site.ts'
+import { limewash } from '../weather/bounce.ts'
 import { Batch, shade } from '../paint.ts'
 import { coal, fir, iron, pitch, smoked } from './masonry.ts'
 
@@ -317,6 +318,7 @@ export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number
   const eave=p.height-rise, storey=eave/floors
   const tint=yard?[0x855f47,0x756554,0x846c54,0x967458][index%4]:lime[Math.floor(shell.rng()*lime.length)]
   const pigment=shade(tint,.884+.184*shell.rng())
+  limewash(index,pigment)
   const roof=yard&&index%2?0x545752:tile[Math.floor(shell.rng()*tile.length)]
   const shutter=paint[index%paint.length]
   const gable=!yard && rise>1.74 && (commercial ? index%3!==0 : index%4===2 || index%7===0)

@@ -31,3 +31,12 @@ npm run dev
 - [制作与验收记录](REPORT.md)列出本版的视觉设计、验证范围及限制。
 
 本项目从 WorldAgent 的 Astra 可视化独立维护。阅读器样式沿用 Viewer Studio 的版式，独立仓库不需要上游源码或 Git 历史。
+
+## 书页与光照
+
+在封面选择「阅读故事」或「人物志」即可阅读四章、查阅九个人物。封面来自港内专门布置的三维摄影机，离线保存为一张 WebP 插画。阅读时不创建 WebGL 上下文。
+
+在三维场景中按 G 查看光照选项。默认采用 HDR 和间接光。若浮点缓冲不能保持原有的抗锯齿采样数，则保留原采样并使用普通缓冲加间接光。也可用查询参数 `?lighting=base` 或 `?lighting=gi` 跳过浮点缓冲分配。HDR 指内部光照范围，最终页面采用标准显示色彩。
+
+- `npm run check:reading` 在禁用 WebGL 的浏览器中检查离线阅读与人物志。
+- `npm run check:lighting` 使用 Chrome 软件渲染固定五处机位，生成 `.work/light/Lighting.html` 和逐像素统计。单独的 `node tools/jacket.mjs --review` 用于复核外景。这两个过程的 CPU 负担高于打开阅读页。

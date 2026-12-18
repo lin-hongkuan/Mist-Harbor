@@ -18,6 +18,7 @@ import { chapterName,describe,numberOf,stamp } from './words.ts'
 import { actors,landmarks,subjects } from './director.ts'
 import { arrivals } from './visitor/walk.ts'
 import { study, gouache } from './weather/gouache.ts'
+import { lightMode } from './weather/lightMode.ts'
 
 const el = <T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
 const btn = (id:string)=>el<HTMLButtonElement>(id)
@@ -546,6 +547,14 @@ function bind() {
       },world.quality===id)
       button.append(element('span',detail,'detail'))
     }
+    menu.append(element('h3','光照'))
+    for(const [mode,label] of [
+      ['base','基础光照'],['gi','漫反射回光'],['hdr','HDR 高光'],['full','HDR 与漫反射回光']
+    ]){
+      if(!lightMode.capable&&(mode==='hdr'||mode==='full'))continue
+      option(label,()=>{lightMode.set(mode);redraw()},mode===lightMode.active)
+    }
+    if(!lightMode.capable)menu.append(element('h3','已保留原抗锯齿，未启用浮点色彩缓冲'))
   }))
   click('greet',()=>{
     const person=world.walk.nearby
@@ -816,7 +825,7 @@ async function start() {
   })
   finishStart()
   if(options.has('inspect')) {
-    Object.assign(window,{harbor:{get player(){return player},world,get film(){return film}}})
+    Object.assign(window,{harbor:{get player(){return player},world,lightMode,get film(){return film}}})
   }
 }
 function finishStart(){
