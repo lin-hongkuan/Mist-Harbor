@@ -47,7 +47,6 @@ button svg{width:17px;height:17px;display:block;flex-shrink:0}
 #loader .loading-status{color:#ded4c4;font:14px/1.65 var(--cjk);text-align:center;margin:22px 0}
 #enter,#retry{padding:12px 26px;background:#e2c896;color:#162630;font:600 15px var(--cjk);letter-spacing:.1em}
 #enter:hover,#retry:hover{background:#ffdfa6}
-#startupNote{color:#b8c1c1;line-height:1.8;margin:20px auto 0;max-width:280px}
 #loader{inset:0;z-index:150;position:absolute}
 #ui .topbar {z-index:4}
 #ui .viewrail {z-index:3;max-height:calc(100% - 174px);overflow:auto;scrollbar-width:none;top:48%}

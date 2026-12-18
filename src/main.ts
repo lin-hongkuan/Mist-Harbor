@@ -476,7 +476,7 @@ function showMap() {
 function openFile() {
   pause()
   dialog('载入本地轨迹')
-  body.append(element('p','选择《雾港的两道闸》的回放文件。文件只在本机读取。载入后从电影视角开场，按空格播放。'),
+  body.append(element('p','选择《雾港》的回放文件。文件只在本机读取。载入后从电影视角开场，按空格播放。'),
     button('选取 JSON 文件',()=>el<HTMLInputElement>('file').click(),'plainButton primary'),
     button('恢复内置样本',()=>loadFilm(input),'plainButton'))
 }
@@ -837,11 +837,10 @@ bookshelf(input)
 if(options.get('mode')==='walk')enter.lastChild!.textContent='进入 3D 漫游'
 if(software){
   enter.lastChild!.textContent='使用 CPU 进入'
-  el('startupNote').textContent='使用软件渲染，保留原画质。加载会更慢，移动时帧率可能较低。'
 }
 enter.onclick=()=>{
   if(enter.disabled||document.hidden)return
-  enter.disabled=enter.hidden=el('startupNote').hidden=true
+  enter.disabled=enter.hidden=true
   el('loader').classList.add('busy')
   el('loadDetail').textContent='准备启动'
   // Keep a restored browser session on the landing page. Never initialize
