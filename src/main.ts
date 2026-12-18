@@ -1,0 +1,853 @@
+import { guest } from './cast.ts'
+import './studio.css'
+import './style.css'
+import './walkHud.css'
+import { createDossier } from './dossier.ts'
+import type { CameraMode } from './camera.ts'
+import { studioIcons } from './studioIcons.ts'
+import input from 'virtual:saltport'
+import { createWorld,type World } from './world.ts'
+import { parseReplay } from './replay.ts'
+import type { Replay } from './replayTypes.ts'
+import { HarborAudio } from './audio.ts'
+import { Transport } from './transport.ts'
+import { staging } from './blocking.ts'
+import { icon as originalIcon } from './icons.ts'
+import { chapterName,describe,numberOf,stamp } from './words.ts'
+import { actors,landmarks,subjects } from './director.ts'
+import { arrivals } from './visitor/walk.ts'
+import { study, gouache } from './weather/gouache.ts'
+
+const el = <T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T
+const btn = (id:string)=>el<HTMLButtonElement>(id)
+const slider=el<HTMLInputElement>('time')
+const volume=el<HTMLInputElement>('volume')
+const canvas=el<HTMLCanvasElement>('sea')
+const options=new URLSearchParams(location.search)
+const software=options.get('renderer')==='cpu'
+const article=el('article'), reader=el('novel'), menu=el('popover')
+const modal=el<HTMLDialogElement>('dialog'), body=el('dialogBody')
+const walkMenu=el<HTMLDialogElement>('walkMenu')
+const main=document.querySelector('main')!
+const icon=(id:string)=>studioIcons[id]??originalIcon(id)
+const modes:Record<CameraMode,string>={free:'自由',orbit:'全局',cinematic:'电影',follow:'跟随',event:'事件',walk:'游玩'}
+const modeIds=Object.keys(modes) as CameraMode[]
+const presets=[
+  ['harbor','hero'],['island','aerial'],['top','top'],['regional','lock'],
+  ['wharf','bay'],['clinic','hospital'],['village','village'],['market','waterline'],['ridge','ridge'],
+]
+const tip=el('toast')
+let tipTimer=0
+function tell(message:string) {
+  tip.textContent=message
+  tip.hidden=false
+  clearTimeout(tipTimer)
+  tipTimer=window.setTimeout(()=>tip.hidden=true,3900)
+}
+function element(tag:string,value='',className='') {
+  const node=document.createElement(tag)
+  node.textContent=value
+  node.className=className
+  return node
+}
+function button(text:string,fn:()=>void,className='') {
+  const item=document.createElement('button')
+  item.type='button'
+  item.textContent=text
+  item.onclick=fn
+  item.className=className
+  return item
+}
+function glyph(id:string,key:string,name:string) {
+  const b=btn(id)
+  b.innerHTML=icon(key)
+  b.title=name
+  b.setAttribute('aria-label',name)
+}
+document.querySelectorAll<HTMLElement>('[data-icon]').forEach(n=>n.insertAdjacentHTML('afterbegin',icon(n.dataset.icon!)))
+
+let film:Replay, player:Transport, world:World, sound:HarborAudio
+let dirty=true, muted=false, touched=false, ready=false
+let last=0,lastChapter=-1,lastEvent=-2, loopId=0,due=0,settleUntil=0
+let remarkTimer=0
+let scrolls=new Map<number,number>()
+const chapterText=new Map<number,HTMLElement[]>()
+const dossier=createDossier(jumpChapter,i=>{player.select(i);controls();redraw()},
+  id=>world.camera.setMode('follow',id))
+function chooseMode(mode:CameraMode) {
+  touched=true
+  tip.hidden=true
+  const id=el<HTMLSelectElement>('entity-select').value
+  world.camera.setMode(mode,world.camera.tracking||id)
+  if(mode==='walk'&&player.atStart&&!player.playing)play(1)
+}
+for(const [index,id] of modeIds.entries()){
+  const label=modes[id], key=String(index+1)
+  const b=button('',()=>chooseMode(id),'mode-btn')
+  b.append(element('span',label,'mode-label'),element('span',key,'mode-key'))
+  b.title=(id==='walk'?'旅人 · '+guest:label+'视角')+' ('+key+')'
+  b.id=id==='cinematic'?'mode':'mode-'+id
+  b.dataset.mode=id
+  b.setAttribute('aria-label',label)
+  el('modebar').append(b)
+}
+for(const [id,symbol] of presets){
+  const b=button('',()=>{touched=true;world.camera.observe(id)})
+  b.dataset.preset=id
+  b.innerHTML=icon(symbol)
+  b.title=landmarks[id]().name
+  b.setAttribute('aria-label','机位：'+b.title)
+  el('viewrail').insertBefore(b,btn('points'))
+}
+function redraw(){ dirty=true }
+function reading(){
+  return main.classList.contains('walking') ? main.classList.contains('walkReading') : !main.classList.contains('cinema')
+}
+function rememberScroll() {
+  // A hidden article reports zero even when its last visible position was deep
+  // into a chapter. Switching chapters in cinema mode must not erase it.
+  if(lastChapter>=0 && reading()) scrolls.set(lastChapter,article.scrollTop)
+}
+function restoreScroll() {
+  if(reading()) article.scrollTop=scrolls.get(lastChapter)??0
+}
+function syncChapter() {
+  const index=player.frame.chapterIndex
+  if (index===lastChapter)return
+  rememberScroll()
+  lastChapter=index
+  const c=film.chapters[index]
+  el('ordinal').textContent=numberOf(index+1)
+  el('tl-round-title').textContent=c.title
+  el('heading').textContent=c.title
+  let nodes=chapterText.get(index)
+  if(!nodes){
+    const paragraphs=c.paragraphs.length?c.paragraphs:['这份只读轨迹没有附带小说原文。']
+    nodes=paragraphs.map(p=>element('p',p))
+    chapterText.set(index,nodes)
+  }
+  el('prose').replaceChildren(...nodes)
+  restoreScroll()
+  btn('backChapter').disabled=index===0
+  btn('nextChapter').disabled=index===film.chapters.length-1
+  Array.from(el('chapters').children).forEach((b,i)=>{
+    b.classList.toggle('active',i===index)
+    b.classList.toggle('done',i<index)
+  })
+}
+function configure() {
+  lastChapter=-1; lastEvent=-2; scrolls=new Map()
+  chapterText.clear()
+  el('title').textContent=film.title
+  el('case-info').textContent='旧盐港　/　'+film.chapters.length+' 章　·　'+film.events.length+' 件事'
+  dossier.configure(film)
+  document.title=film.title+' · Mist Harbor'
+  el('duration').textContent=stamp(film.duration)
+  slider.max=String(Math.max(.001,film.duration))
+  el('notches').replaceChildren(...film.events.map(e=>{
+    const notch=element('i','','timeline-mark')
+    notch.classList.toggle('round',film.chapters[e.chapterIndex].firstEvent===e.index)
+    notch.style.left=(100*e.start/Number(slider.max))+'%'
+    return notch
+  }))
+  el('chapters').replaceChildren(...film.chapters.map(c=>{
+    const b=button('',()=>jumpChapter(c.index),'round-band-btn')
+    b.style.flex=Math.max(c.end-c.start,.8)+' 1 0'
+    b.append(element('span',numberOf(c.index+1),'round-band-num'),element('span',c.title,'round-band-title'),element('i','','round-band-fill'))
+    b.title=chapterName(c.index)+' · '+c.title
+    b.setAttribute('aria-label',b.title)
+    return b
+  }))
+  syncVolume()
+  controls()
+  redraw()
+}
+function controls() {
+  el('reel').classList.toggle('is-playing',player.playing)
+  if (player.playing) glyph('play','pause','暂停 (空格)')
+  else if (player.finished) glyph('play','replay','重新播放 (空格)')
+  else glyph('play','play','正放 (空格)')
+  btn('reverse').setAttribute('aria-pressed',String(player.direction<0&&player.playing))
+  el('rate').textContent=player.speed+'×'
+  const resume=btn('walkResume')
+  resume.hidden=player.playing
+  if(!player.playing){
+    resume.innerHTML=icon(player.finished?'replay':'play')+(player.finished?'重新放映':'继续放映')
+    resume.title='空格 · '+resume.textContent
+  }
+  const playLabel=walkMenu.querySelector('[data-action="play"] span')!
+  playLabel.innerHTML=player.playing?icon('pause')+'暂停放映':resume.innerHTML
+}
+// Each 45° division occupies 90 CSS pixels. Extend past both ends of
+// the atan2 range so crossing south has no seam or scrolling animation.
+const ribbon=el('ribbon')
+for(let i=-6;i<=6;i++){
+  const mark=element('span',['N','NE','E','SE','S','SW','W','NW'][(i+8)%8])
+  mark.style.left=i*90+'px'
+  ribbon.append(mark)
+}
+function syncWalkLayout(){
+  const walking=world.camera.mode==='walk'
+  if(walking===main.classList.contains('walking'))return
+  rememberScroll()
+  closeMenu()
+  walkMenu.close()
+  main.classList.remove('walkReading','clearHud')
+  main.classList.toggle('walking',walking)
+  el('walkTools').hidden=!walking
+  el('remark').hidden=true
+  displayed=undefined
+  restoreScroll()
+  // Resize before rendering. Resizing after a frame clears its drawing buffer.
+  world.resize()
+}
+function syncVolume() {
+  const v=Number(volume.value)
+  glyph('sound',muted||!v?'mute':'speaker',muted||!v?'打开声音 (V)':'静音 (V)')
+  sound.setVolume(v)
+  sound.setMuted(muted)
+  volume.style.setProperty('--amount',(muted?0:v*100)+'%')
+}
+let displayed:Transport['frame']|undefined
+function update() {
+  const {time,eventIndex:i}=player.frame
+  const studio=world.camera.mode!=='walk'
+  if(studio&&player.frame!==displayed){
+    const label=stamp(time)
+    el('elapsed').textContent=label
+    if(!player.seeking)slider.value=String(time)
+    el('tl-fill').style.width=100*time/Number(slider.max)+'%'
+    slider.setAttribute('aria-valuetext',label)
+  }
+  // Dragging across a chapter should not synchronously reflow hundreds
+  // of CJK glyphs, measure event rows or change the reader's scroll.
+  if(player.seeking){
+    el('caption').hidden=true
+    return
+  }
+  if(player.frame!==displayed){
+    syncChapter()
+    if(studio||reading())dossier.update(player.frame)
+    displayed=player.frame
+    if(studio)paintBand()
+  }
+  const ch=film.chapters[player.frame.chapterIndex]
+  if(i!==lastEvent) {
+    lastEvent=i
+    el('count').textContent=numberOf(i+1)+' / '+numberOf(film.events.length)
+    el('current').textContent=i<0?'开场 · '+film.chapters[0].title:describe(film.events[i],film)
+    btn('prev').disabled=i<0
+    btn('next').disabled=i===film.events.length-1
+    Array.from(el('notches').children).forEach((b,j)=>{
+      b.classList.toggle('done',j<i)
+      b.classList.toggle('active',j===i)
+    })
+  }
+  const {camera}=world
+  // Several actions can share the same clock tick. Keep the timeline on
+  // the event cursor but caption the subject actually visible in the shot.
+  const event=camera.mode==='cinematic'&&!player.individual
+    ? screenEvent(film,i,camera.label) : film.events[i]
+  const caption=el('caption')
+  caption.hidden=!event || !['cinematic','event'].includes(camera.mode) || player.finished
+  if(event&&!caption.hidden) {
+    if(caption.dataset.event!==event.id){
+      caption.dataset.event=event.id
+      el('lt-title').textContent=describe(event,film)
+      el('lt-kicker').textContent='第 '+numberOf(ch.index+1)+' 轮　·　'+numberOf(event.index+1)+' / '+film.events.length
+    }
+    const span=Math.max(.64,event.end-event.start)
+    el('lt-fill').style.width=(100*Math.min(1,(time-event.start)/span))+'%'
+    caption.style.opacity=String(Math.max(0,Math.min(1,(event.start+span-time)/.17)))
+  }
+  if(el('place').textContent!==camera.label)el('place').textContent=camera.label
+  const heading=Math.atan2(camera.target.x-camera.view.position.x,camera.view.position.z-camera.target.z)
+  if(camera.mode==='walk'){
+    ribbon.style.transform='translateX('+(-heading*360/Math.PI).toFixed(2)+'px)'
+    if(el('district').textContent!==camera.label)el('district').textContent=camera.label
+    if(el('obstacle').hidden===world.walk.blocked)el('obstacle').hidden=!world.walk.blocked
+    const person=world.walk.nearby
+    const greet=btn('greet')
+    if(greet.hidden===!!person)greet.hidden=!person
+    if(person&&greet.dataset.speaker!==String(person.index)){
+      greet.dataset.speaker=String(person.index)
+      greet.querySelector('span')!.textContent='向'+person.name+'打招呼'
+    }
+  }
+  else el('compass').style.transform='rotate('+(-heading)+'rad)'
+  if(el('cam-status').dataset.mode!==camera.mode){
+    el('cam-status').dataset.mode=camera.mode
+    el('cam-status').classList.toggle('has-bar',camera.mode==='cinematic')
+    el('cam-mode').textContent=modes[camera.mode]
+    for(const b of el('modebar').querySelectorAll('button')){
+      const active=b.dataset.mode===camera.mode
+      b.classList.toggle('active',active)
+      b.setAttribute('aria-pressed',String(active))
+    }
+  }
+  for(const b of el('viewrail').querySelectorAll<HTMLButtonElement>('button[data-preset]'))
+    b.classList.toggle('active',camera.mode==='free'&&b.title===camera.label)
+  el('hint').hidden=touched||camera.free||player.playing
+}
+function paintBand(){
+  const {time,chapterIndex}=player.frame
+  const ch=film.chapters[chapterIndex]
+  const progress=Math.min(1,Math.max(0,(time-ch.start)/(ch.end-ch.start||1)))
+  el('cam-fill').style.width=100*progress+'%'
+  el('chapters').querySelectorAll<HTMLElement>('.round-band-fill').forEach((n,k)=>{
+    n.style.width=k===chapterIndex?100*progress+'%':k<chapterIndex?'100%':'0%'
+  })
+}
+const inserts:Record<string,string>={
+  '后甲板':'load_cargo_onto_boat','东闸':'open_gate','东闸 · 合拢':'close_gate',
+  '引航灯':'activate_guidance_light','医院药柜':'accept_cargo','封航钟':'announce_closure',
+}
+function screenEvent(replay:Replay,i:number,view:string) {
+  const cursor=replay.events[i]
+  if(!cursor || view==='雾港 · 归航'||view==='旧盐港') return
+  const action=inserts[view]
+  if(action){
+    for(let j=i;j>=0&&replay.events[j].start===cursor.start;j--){
+      const e=replay.events[j]
+      if(e.action===action&&e.status==='applied')return e
+    }
+    return
+  }
+  if(view==='医院浮码头'&&cursor.actor==='medic')return
+  return cursor
+}
+function draw(dt:number) {
+  syncWalkLayout()
+  world.render(player.frame,dt,player.individual)
+  world.queue.submit()
+  sound.update(player.frame,world.camera.view,world.locate,player)
+  update()
+  dirty=false
+}
+function nextFrame(now:number) {
+  if (!ready||document.hidden)return
+  const active=player.playing&&!player.seeking
+  const ambient=world.camera.resting&&!active
+  // A paused, untouched traveller needs no recurring shadow or mirror
+  // draws. After movement allow the camera boom and feet to settle.
+  if(world.camera.mode==='walk'&&(!ambient||dirty))settleUntil=now+550
+  const moving=world.camera.moving&&(!ambient||now<settleUntil)
+  const interval=1000/(ambient?20:world.quality==='light'?40:60)
+  if (dirty||((moving||active)&&now+.8>=due)) {
+    try {
+      if(!world.queue.available()){
+        loopId=requestAnimationFrame(nextFrame)
+        return
+      }
+    }catch(error){fail(error);return}
+    const dt=last ? Math.max(0,(now-last)/1000) : 0
+    if(!ambient&&!dirty&&(active||world.camera.moving))world.pace(dt)
+    // Keep fractional cadence on high refresh displays. Input, seeks and
+    // one-off repaints have priority over the continuous rendering budget.
+    due=dirty||now-due>interval?now+interval:due+interval
+    last=now
+    try {
+      const running=player.playing
+      if (running)player.advance(dt)
+      if (running!==player.playing)controls()
+      draw(dt)
+    } catch(error) {fail(error);return}
+  }else if(!moving&&!active)last=now
+  loopId=requestAnimationFrame(nextFrame)
+}
+function pause() {
+  player.pause()
+  controls()
+  redraw()
+}
+function unlock() {void sound.unlock().catch(()=>tell('声音设备不可用，可继续无声观看。'))}
+function play(direction:1|-1) {
+  tip.hidden=true
+  // A user gesture may occur between animation frames. Give the sound track
+  // the exact discontinuity before opening the next continuous interval.
+  if (dirty) sound.update(player.frame,world.camera.view,world.locate,player)
+  const restart=player.play(direction)
+  if(restart)sound.restart()
+  if(!muted)unlock()
+  touched=true
+  last=performance.now()
+  sound.update(player.frame,world.camera.view,world.locate,player)
+  controls();redraw()
+}
+function step(d:1|-1) {player.step(d);controls();redraw()}
+function jumpChapter(i:number) {player.chapter(i);last=performance.now();controls();redraw()}
+function closeMenu() {
+  document.querySelector('[aria-expanded=true]')?.setAttribute('aria-expanded','false')
+  menu.replaceChildren()
+  menu.hidden=true
+  delete menu.dataset.owner
+}
+function openMenu(id:string,fill:()=>void) {
+  const previous=menu.dataset.owner
+  closeMenu()
+  if(previous===id)return
+  menu.hidden=false
+  menu.dataset.owner=id
+  btn(id).setAttribute('aria-expanded','true')
+  fill()
+  const anchor=btn(id).getClientRects().length?btn(id):btn('walkOptions')
+  const p=anchor.getBoundingClientRect(), w=menu.offsetWidth,h=menu.offsetHeight
+  const top=p.bottom+h+15>innerHeight ? Math.max(7,p.top-h-10):p.bottom+8
+  menu.style.top=top+'px'
+  menu.style.left=Math.max(8,Math.min(innerWidth-w-8,p.x+p.width/2-w/2))+'px'
+  menu.scrollTop=0
+  menu.querySelector('.active')?.scrollIntoView({block:'nearest'})
+}
+function option(label:string,fn:()=>void,active=false) {
+  const b=button(label,()=>{closeMenu();fn()},active?'active':'')
+  menu.append(b)
+  return b
+}
+function listEvents() {
+  openMenu('events',()=>{
+    for (const c of film.chapters) {
+      menu.append(element('h3',chapterName(c.index)+' · '+c.title))
+      for (const e of film.events.slice(c.firstEvent,c.lastEvent+1)) {
+        const b=option('',()=>{player.select(e.index);controls();redraw()},player.frame.eventIndex===e.index)
+        b.classList.add('evrow')
+        b.append(element('b',numberOf(e.index+1)),element('span',stamp(e.start),'stamp'),element('span',describe(e,film)))
+        b.title=e.id+' · '+stamp(e.start)+' — '+stamp(e.end)
+      }
+    }
+  })
+}
+function dialog(title:string,chart=false) {
+  closeMenu()
+  world.camera.stopInput()
+  modal.classList.toggle('chart',chart)
+  el('dialogTitle').textContent=title
+  body.replaceChildren()
+  if (!modal.open)modal.showModal()
+}
+function showMap() {
+  dialog('雾港海图',true)
+  const options=element('div','','mapBar'), tabs=element('div')
+  const surface=element('div','','mapCanvas')
+  const image=document.createElement('img')
+  const marker=element('i')
+  marker.style.pointerEvents='none'
+  image.alt='港区地图，点击地点前往观察'
+  const images:Record<string,string>={island:'island.jpg',town:'town.jpg'}
+  const maps={
+    island:[1847.2205525918,810.9887424416,1.5646385335],
+    town:[1843.82051282,728.135198135,3.4428904429],
+  }
+  let values=maps.island
+  function locate() {
+    const [ox,oy,s]=values, at=world.camera.target
+    const x=ox+at.x*s,z=oy+at.z*s
+    marker.hidden=x<43||x>2357||z<43||z>1520
+    marker.style.left=x/24+'%'
+    marker.style.top=z/16.96+'%'
+  }
+  function map(id:keyof typeof maps) {
+    values=maps[id]
+    image.src=document.getElementById('map-'+id)?.textContent||'./maps/'+images[id]
+    Array.from(tabs.children).forEach((b,i)=>b.classList.toggle('active',i===Number(id==='town')))
+    locate()
+  }
+  surface.onclick=e=>{
+    const [ox,oy,s]=values
+    const rect=surface.getBoundingClientRect()
+    const x=(e.clientX-rect.x)/rect.width*2400,z=(e.clientY-rect.y)/rect.height*1696
+    if(x<43||x>2357||z<43||z>1520)return
+    const u=(x-ox)/s,v=(z-oy)/s
+    if(world.camera.mode==='walk'){
+      if(!world.walk.place(u,v)){
+        options.lastElementChild!.textContent='此处无法落脚，请选择陆地上的空地或街道'
+        return
+      }
+      redraw()
+    }else world.camera.point(u,v)
+    modal.close()
+  }
+  tabs.append(button('全岛',()=>map('island')),button('港城',()=>map('town')))
+  options.append(tabs,element('span',world.camera.mode==='walk'?'点击陆地移动旅人 · 红点为当前地点':'红点标记打开海图时的观察中心 · 点击地图前往'))
+  surface.append(image,marker)
+  body.append(options,surface)
+  map('island')
+}
+function openFile() {
+  pause()
+  dialog('载入本地轨迹')
+  body.append(element('p','选择《雾港的两道闸》的回放文件。文件只在本机读取。载入后从电影视角开场，按空格播放。'),
+    button('选取 JSON 文件',()=>el<HTMLInputElement>('file').click(),'plainButton primary'),
+    button('恢复内置样本',()=>loadFilm(input),'plainButton'))
+}
+function loadFilm(data:unknown) {
+  const newFilm=parseReplay(data)
+  const stage=staging(newFilm)
+  const replacement=new Transport(newFilm)
+  replacement.speed=player.speed
+  const track=new HarborAudio(newFilm)
+  sound.dispose()
+  sound=track
+  world.load(newFilm,stage)
+  player=replacement
+  film=newFilm
+  delete el('caption').dataset.event
+  configure()
+  modal.close()
+  tell('已载入 '+film.title+' · '+film.events.length+' 个事件　按空格播放')
+}
+function guide() {
+  dialog('观看与操作')
+  const dl=element('dl')
+  dl.append(element('dt','6 · 游玩'),element('dd','WASD 行走、Shift 跑步、Q / E 转向、拖动环视、滚轮调距离。点击罗盘下的地名换地点，T 招呼，Esc 菜单，H 隐藏或恢复界面，3 返回电影。'))
+  dl.append(element('dt','双击'),element('dd','靠近地面或水面，双击人物或船艇可跟随'))
+  dl.append(element('dt','跟随时'),element('dd','拖动和滚轮环绕目标，右键平移切到自由观察'))
+  const tips=[['空格','播放或暂停'],['1 — 5','自由、全局、电影、跟随、事件'],['R','倒放或恢复正放'],['← / →','前后逐事件，包括同一时刻的记录'],['[ / ]','上一章或下一章'],['拖动 / 滚轮','环绕观察、调整俯角与缩放'],['右键拖动','平移镜头'],['W A S D / Q E','移动视点、降低或升高'],['C','接管镜头或回到电影'],['M / L','港区地图、事件列表'],['B / V / F','小说、声音、全屏']]
+  for (const [key,text] of tips)dl.append(element('dt',key),element('dd',text))
+  body.append(dl,element('p','时间轴显示世界时间。默认以 0.2 倍速放映。自由观察只改变视点，不会改变回放记录。'))
+}
+function bind() {
+  const click=(id:string,action:()=>void)=>{btn(id).onclick=()=>{if(ready)action()}}
+  click('walkMap',showMap)
+  click('walkResume',()=>btn('play').click())
+  click('walkOptions',()=>{
+    closeMenu()
+    world.camera.stopInput()
+    const silent=muted||!Number(volume.value)
+    walkMenu.querySelector('[data-action="sound"] span')!.innerHTML=silent?icon('mute')+'打开声音':icon('speaker')+'静音'
+    el('walkTitle').textContent=guest+' · 雾港漫游'
+    walkMenu.showModal()
+  })
+  click('walkClose',()=>walkMenu.close())
+  click('walkBack',()=>walkMenu.close())
+  walkMenu.onclick=e=>{
+    if(e.target!==walkMenu)return
+    const r=walkMenu.getBoundingClientRect()
+    if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)walkMenu.close()
+  }
+  for(const action of walkMenu.querySelectorAll<HTMLButtonElement>('button[data-action]')){
+    action.onclick=()=>{
+      walkMenu.close()
+      btn(action.dataset.action!).click()
+    }
+  }
+  click('quality',()=>openMenu('quality',()=>{
+    menu.append(element('h3','画质与性能'))
+    for(const [id,label,detail] of [
+      ['native','原画质','固定原始采样密度，保留阴影、倒影与抗锯齿'],
+      ['auto','自动平衡','持续掉帧时下调分辨率，稳定后回升'],
+      ['fine','精细','更高采样密度与更清晰的水面倒影'],
+      ['light','流畅','降低像素负担，简化后期与抗锯齿'],
+    ] as const){
+      const button=option(label,()=>{
+        world.setQuality(id)
+        btn('quality').title='画质与性能 · '+label+' (G)'
+        tell('画质 · '+label)
+      },world.quality===id)
+      button.append(element('span',detail,'detail'))
+    }
+  }))
+  click('greet',()=>{
+    const person=world.walk.nearby
+    if(!person||world.camera.mode!=='walk')return
+    const box=el('remark')
+    box.querySelector('b')!.textContent=person.name+' · '+person.trade
+    box.querySelector('span')!.textContent=person.words
+    box.hidden=false
+    clearTimeout(remarkTimer)
+    remarkTimer=window.setTimeout(()=>box.hidden=true,4200)
+  })
+  click('travel',()=>openMenu('travel',()=>{
+    el('remark').hidden=true
+    menu.append(element('h3','选择落脚点'))
+    arrivals.forEach((spot,i)=>option(spot.name,()=>{
+      el('remark').hidden=true
+      if(!world.walk.arrive(i))tell('落脚点暂不可用，请换一个位置')
+      redraw()
+    },spot.name===world.camera.label))
+  }))
+  const pad=btn('joystick')
+  function steer(e:PointerEvent) {
+    const r=pad.getBoundingClientRect()
+    const x=(e.clientX-r.x-r.width/2)/33,y=(e.clientY-r.y-r.height/2)/33
+    const scale=Math.max(1,Math.hypot(x,y))
+    const stick=world.walk.stick
+    stick.x=x/scale;stick.y=y/scale
+    pad.style.setProperty('--knob','translate('+stick.x*27+'px,'+stick.y*27+'px)')
+  }
+  pad.onpointerdown=e=>{pad.setPointerCapture(e.pointerId);steer(e)}
+  pad.onpointermove=e=>{if(pad.hasPointerCapture(e.pointerId))steer(e)}
+  pad.onlostpointercapture=()=>{world.walk.stick.x=world.walk.stick.y=0;pad.style.removeProperty('--knob')}
+  click('play',()=>player.playing?pause():play(1))
+  click('reverse',()=>play(player.playing&&player.direction===-1?1:-1))
+  click('prev',()=>step(-1));click('next',()=>step(1))
+  click('backChapter',()=>jumpChapter(lastChapter-1));click('nextChapter',()=>jumpChapter(lastChapter+1))
+  click('events',listEvents)
+  click('reset',()=>{pause();player.seek(0);world.camera.resume();controls();redraw()})
+  click('closeReader',()=>btn('book').click())
+  click('points',()=>openMenu('points',()=>{
+    menu.append(element('h3','跟随与特写'))
+    for(const [id,[name]] of Object.entries(subjects)) option(name,()=>world.camera.observe(id),world.camera.tracking===id)
+    for(const [id,name] of Object.entries(actors)) if(world.locate(id))
+      option(name,()=>world.camera.observe(id),world.camera.tracking===id)
+    menu.append(element('h3','港镇与岛屿'))
+    for(const [id,get] of Object.entries(landmarks)) option(get().name,()=>world.camera.observe(id))
+  }))
+  click('toc',()=>openMenu('toc',()=>{
+    for(const c of film.chapters)option(chapterName(c.index)+'　'+c.title,()=>jumpChapter(c.index),lastChapter===c.index)
+  }))
+  click('typography',()=>openMenu('typography',()=>{
+    menu.append(element('h3','正文字号'))
+    for(const size of [14,15,17,19,22])option(size+' px',()=>{
+      const relative=article.scrollTop/article.scrollHeight
+      reader.style.setProperty('--size',size+'px')
+      article.scrollTop=relative*article.scrollHeight
+    },Math.round(parseFloat(getComputedStyle(el('prose').firstElementChild!).fontSize))===size)
+    option(reader.classList.contains('dark')?'浅色纸张':'深色纸张',()=>reader.classList.toggle('dark'))
+  }))
+  click('book',()=>{
+    closeMenu()
+    rememberScroll()
+    if(world.camera.mode==='walk'){
+      world.camera.stopInput()
+      main.classList.remove('clearHud')
+      main.classList.toggle('walkReading')
+      if(reading())dossier.update(player.frame)
+      restoreScroll()
+      return
+    }
+    const hidden=main.classList.toggle('cinema')
+    restoreScroll()
+    glyph('book','book',hidden?'展开小说 (B)':'收起小说 (B)')
+    world.resize()
+  })
+  click('speed',()=>openMenu('speed',()=>{
+    for(const value of [.125,.2,.25,.5,.75,1,1.5,2,4]) option(value+'×'+(value===.2?'　默认':''),()=>{
+      player.speed=value;controls();redraw()
+    },player.speed===value)
+  }))
+  click('sound',()=>{
+    muted=!muted
+    if(!Number(volume.value)){volume.value='.75';muted=false}
+    if(!muted&&player.playing)unlock()
+    syncVolume();redraw()
+  })
+  volume.oninput=()=>{ muted=false;if(player.playing)unlock();syncVolume();redraw() }
+  slider.onpointerdown=e=>{player.seeking=true;slider.setPointerCapture(e.pointerId);redraw()}
+  const finish=()=>{
+    if(!player.seeking)return
+    player.seeking=false
+    displayed=undefined
+    last=performance.now()
+    redraw()
+  }
+  slider.onpointerup=slider.onpointercancel=slider.onlostpointercapture=finish
+  window.addEventListener('blur',finish)
+  slider.oninput=()=>{
+    const finished=player.finished
+    player.seek(Number(slider.value));last=performance.now()
+    if(finished!==player.finished)controls()
+    redraw()
+  }
+  const hover=el('hover')
+  slider.onpointermove=e=>{
+    const box=slider.getBoundingClientRect()
+    const x=Math.min(box.width,Math.max(0,e.clientX-box.left))
+    const t=x/box.width*film.duration
+    const chapter=film.chapters.findLast(c=>c.start<=t)??film.chapters[0]
+    hover.hidden=false
+    hover.textContent=stamp(t)+'　'+chapter.title
+    hover.style.left=Math.max(40,Math.min(box.width-40,x))+'px'
+  }
+  slider.onpointerleave=()=>{hover.hidden=true}
+  click('keyboard',guide);click('atlas',showMap);click('import',openFile)
+  click('close',()=>modal.close())
+  modal.onclick=e=>{if(e.target===modal)modal.close()}
+  click('full',()=>{void (document.fullscreenElement?document.exitFullscreen():document.documentElement.requestFullscreen()).catch(()=>tell('浏览器未允许全屏显示'))})
+  document.onfullscreenchange=()=>glyph('full',document.fullscreenElement?'contract':'expand',document.fullscreenElement?'退出全屏 (F)':'全屏观看 (F)')
+  const file=el<HTMLInputElement>('file')
+  file.onchange=async()=>{
+    const selected=file.files?.[0]
+    if(!selected)return
+    file.value=''
+    try{loadFilm(JSON.parse((await selected.text()).replace(/^\uFEFF/,'')))}
+    catch(e){
+      openFile()
+      body.prepend(element('strong',e instanceof SyntaxError?'JSON 文件无法解析，已保留原回放。':String(e instanceof Error?e.message:e)))
+    }
+  }
+  window.addEventListener('pointerdown',e=>{
+    if(menu.hidden)return
+    const node=e.target as Node
+    if(!menu.contains(node)&&!btn(menu.dataset.owner!).contains(node))closeMenu()
+  })
+  window.addEventListener('resize',closeMenu)
+  document.addEventListener('keydown',e=>{
+    if(!ready||modal.open||e.metaKey||e.ctrlKey||e.altKey)return
+    if(walkMenu.open){
+      if(e.repeat||!['Space','Digit3','KeyM','KeyB','KeyG','KeyV','KeyH'].includes(e.code))return
+      walkMenu.close()
+    }
+    const walking=world.camera.mode==='walk'
+    if(study&&e.code==='KeyP'&&!e.repeat){
+      gouache.value=1-gouache.value
+      redraw()
+      return
+    }
+    if(e.key==='Escape') {
+      if(e.repeat)return
+      e.preventDefault()
+      if(!menu.hidden)closeMenu()
+      else if(!walking)world.camera.resume()
+      else if(reading())btn('book').click()
+      else if(!main.classList.contains('clearHud'))btn('walkOptions').click()
+      else main.classList.remove('clearHud')
+      return
+    }
+    if(walking&&e.code==='KeyH'){
+      if(!e.repeat){
+        closeMenu()
+        if(reading())btn('book').click()
+        main.classList.toggle('clearHud')
+        tip.hidden=el('remark').hidden=true
+      }
+      return
+    }
+    if(walking&&['KeyM','KeyG','KeyL','Slash'].includes(e.code))main.classList.remove('clearHud')
+    if(e.target instanceof HTMLInputElement&&['ArrowLeft','ArrowRight','Home','End'].includes(e.key))return
+    if(e.target instanceof HTMLSelectElement)return
+    if(e.code==='KeyG'&&!e.repeat){btn('quality').click();return}
+    if(e.code==='KeyT'&&walking&&!reading()&&!main.classList.contains('clearHud')&&!e.repeat){btn('greet').click();return}
+    if(/^Digit[1-6]$/.test(e.code)){if(!e.repeat)chooseMode(modeIds[Number(e.code.slice(-1))-1]);return}
+    const keys:Record<string,string>={Space:'play',KeyR:'reverse',KeyC:world.camera.free?'mode':'mode-free',KeyB:'book',KeyM:'atlas',KeyL:'events',KeyV:'sound',KeyF:'full',ArrowLeft:'prev',ArrowRight:'next',BracketLeft:'backChapter',BracketRight:'nextChapter',Slash:'keyboard',Home:'reset'}
+    if(keys[e.code]) {e.preventDefault();if(!e.repeat)btn(keys[e.code]).click()}
+  })
+  document.addEventListener('visibilitychange',()=>{
+    if(!ready)return
+    cancelAnimationFrame(loopId)
+    if(document.hidden){
+      world.camera.stopInput()
+      if(player.playing){pause();sound.update(player.frame,world.camera.view,world.locate,player)}
+    }else{
+      last=due=0
+      loopId=requestAnimationFrame(nextFrame)
+    }
+  })
+  canvas.onpointerdown=()=>{touched=true;redraw()}
+}
+function fail(error:unknown) {
+  ready=false
+  document.body.dataset.ready='no'
+  el('loader').classList.remove('busy')
+  el('ui').hidden=true
+  cancelAnimationFrame(loopId)
+  sound?.dispose()
+  console.error(error)
+  el('loader').hidden=false
+  el('loadingText').textContent='无法放映'
+  el('loadDetail').textContent=error instanceof Error?error.message:'请确认浏览器支持 WebGL 2'
+  btn('retry').textContent='返回启动页'
+  btn('retry').hidden=false
+  btn('retry').onclick=()=>location.reload()
+}
+async function start() {
+  if(innerWidth<=900) {
+    main.classList.add('cinema')
+    glyph('book','book','展开小说 (B)')
+  }
+  film=parseReplay(input)
+  sound=new HarborAudio(film)
+  player=new Transport(film)
+  configure()
+  const t=Number(options.get('t'))
+  if (Number.isFinite(t)&&t>0)player.seek(t)
+  el('loadDetail').textContent='读取轨迹与模型'
+  world=await createWorld(canvas,film,redraw,text=>{el('loadDetail').textContent=text},software)
+  if(options.has('place')) {
+    const id=options.get('place')!
+    if(Object.hasOwn(landmarks,id)||Object.hasOwn(subjects,id)) world.camera.observe(id)
+  }
+  if(options.get('mode')==='walk')world.camera.setMode('walk')
+  syncWalkLayout()
+  await world.firstFrame(player.frame,player.individual)
+  bind()
+  let lost=false, recoveryTimer=0
+  canvas.addEventListener('webglcontextlost',event=>{
+    event.preventDefault()
+    if(!ready)return
+    lost=true
+    ready=false
+    document.body.dataset.ready='no'
+    cancelAnimationFrame(loopId)
+    world.camera.stopInput()
+    player.seeking=false
+    pause()
+    sound.update(player.frame,world.camera.view,world.locate,player)
+    closeMenu()
+    walkMenu.close()
+    modal.close()
+    el('loader').hidden=false
+    el('loadingText').textContent='绘制已暂停'
+    el('loadDetail').textContent='图形连接中断。保留当前视角和进度，等待浏览器恢复。'
+    recoveryTimer=window.setTimeout(()=>{
+      el('loadDetail').textContent='图形设备仍未恢复，请关闭页面。'
+      btn('retry').hidden=false
+      btn('retry').textContent='返回启动页'
+      btn('retry').onclick=()=>location.reload()
+    },8000)
+  })
+  canvas.addEventListener('webglcontextrestored',()=>{
+    if(!lost)return
+    clearTimeout(recoveryTimer)
+    el('loadDetail').textContent='图形连接已恢复。若系统曾死机，请关闭页面并检查设备。'
+    const retry=btn('retry')
+    retry.textContent='按原画质恢复'
+    retry.hidden=false
+    retry.onclick=async()=>{
+      retry.hidden=true
+      lost=false
+      try{
+        world.restore()
+        await world.firstFrame(player.frame,player.individual)
+        finishStart()
+        tell('已保留进度和画质，按空格继续播放')
+      }catch(error){fail(error)}
+    }
+  })
+  finishStart()
+  if(options.has('inspect')) {
+    Object.assign(window,{harbor:{get player(){return player},world,get film(){return film}}})
+  }
+}
+function finishStart(){
+  el('ui').hidden=false
+  el('loader').classList.remove('busy')
+  if(reading())restoreScroll()
+  sound.update(player.frame,world.camera.view,world.locate,player)
+  update()
+  dirty=false
+  due=last=settleUntil=0
+  ready=true
+  document.body.dataset.ready='yes'
+  el('loader').hidden=true
+  loopId=requestAnimationFrame(nextFrame)
+}
+const enter=btn('enter')
+if(software){
+  enter.textContent='使用 CPU 进入'
+  el('startupNote').textContent='使用软件渲染，保留原画质。加载会更慢，移动时帧率可能较低。'
+}
+enter.onclick=()=>{
+  if(enter.disabled||document.hidden)return
+  enter.disabled=enter.hidden=el('startupNote').hidden=true
+  el('loader').classList.add('busy')
+  el('loadDetail').textContent='准备启动'
+  // Keep a restored browser session on the landing page. Never initialize
+  // another copy of the island alongside an existing tab in this profile.
+  if(navigator.locks){
+    void navigator.locks.request('astra-mist-harbor-3d',{ifAvailable:true},async lock=>{
+      if(!lock)throw Error('雾港已在其他窗口运行。请先关闭原窗口。')
+      await start()
+      await new Promise<void>(done=>window.addEventListener('pagehide',()=>done(),{once:true}))
+    }).catch(fail)
+  }else void start().catch(fail)
+}

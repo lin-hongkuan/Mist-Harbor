@@ -1,0 +1,463 @@
+import type { Parcel } from '../site.ts'
+import { Batch, shade } from '../paint.ts'
+import { coal, fir, iron, pitch, smoked } from './masonry.ts'
+
+/** Additive scales. A street viewed from sea keeps the exact same silhouettes
+ * and window lights as the one the observer approaches on foot. */
+export type Courses = { shell: Batch, joinery: Batch, hardware: Batch }
+export function turn(parts:Courses, x:number, y:number, z:number, yaw:number, draw:()=>void) {
+  parts.shell.at(x,y,z,yaw,()=>parts.joinery.at(x,y,z,yaw,()=>parts.hardware.at(x,y,z,yaw,draw)))
+}
+
+const lime=[0xeadac1,0xd69c50,0xcf7956,0x95aba8,0xecc2a1,0xf3debb,0xc88b68,0xeee4d6]
+const tile=[0x843942,0x632d39,0x934034,0x9b5341,0x79313a,0x464652,0x6d2f32]
+const paint=[0x2e625f,0x6e5346,0x364056,0x883b31,0x586148,0x425456]
+
+function panel(b:Batch, x:number, y:number, z:number, w:number, h:number, pigment:number, top=pigment, light=0) {
+  b.face([[x-w/2,y,z],[x+w/2,y,z],[x+w/2,y+h,z],[x-w/2,y+h,z]], [pigment,pigment,top,top],light)
+}
+
+/** Continuous damp plinth and lime wash. Keep the visible eaves shadow
+ * narrow, especially on a distant row in which the houses read as one mass. */
+export function render(b:Batch,w:number,h:number,color:number) {
+  panel(b,0,0,0,w,.386,shade(color,.51),shade(color,.712))
+  panel(b,0,.386,0,w,h-.703,shade(color,.841),color)
+  panel(b,0,h-.317,0,w,.317,color,shade(color,.781))
+}
+
+export function casement(c:Courses, x:number,y:number,w:number,h:number,lit:number,shutter?:number) {
+  const {shell,joinery,hardware}=c
+  const tint=lit ? 0xffcc78 : 0x374651
+  panel(shell,x,y,.046,w,h,lit?0xc87a41:0x201e29,tint,lit)
+  // A dark reveal, thin frame, masonry sill and worn louvres. The slender
+  // fittings disappear before they shimmer on a distant headland.
+  joinery.box(x,y-.045,.048,w+.22,.102,.206,0xc6ad89)
+  const frame=lit?0x443d36:0x8e8473
+  panel(joinery,x,y+h*.641,.065,w,.04,frame)
+  panel(joinery,x,y,.066,.032,h,frame)
+  joinery.box(x,y+h+.045,.036,w+.194,.095,.151,0x97775d)
+  hardware.box(x,y+h-.019,.068,w,.046,.096,0x443c34)
+  const l=x-w*.495,r=x+w*.495
+  hardware.face([[l,y+.019,.056],[r,y+.019,.056],[r,y+h*.363,.056],[l,y+h*.186,.056]],
+    lit?0x79503b:0x2b3337,lit*.61)
+  for (const s of [-1,1]) {
+    const u=x+s*(w/2+.024)
+    hardware.box(u,y+h/2,.03,.057,h,.093,smoked)
+    if (shutter) {
+      joinery.at(u,0,.107,-s*.134,()=>{
+        const q=w*.481
+        panel(joinery,s*q/2,y,0,q,h,shade(shutter,.84),shutter)
+      })
+      hardware.at(u,0,.107,-s*.134,()=>{
+        const q=w*.481
+        for(const height of [.173,h-.181]) panel(hardware,s*q/2,y+height,.013,q,.061,shade(shutter,.62))
+      })
+    }
+  }
+  if (w>1.24) for(const s of [-1,1]) panel(joinery,x+s*w*.253,y,.071,.029,h,0x363637)
+}
+
+/** The ridge follows the long X axis recorded for the plot, even when a
+ * lane reverses which frontage is presented to the water. */
+export function pitches(c:Courses,w:number,d:number,eave:number,ridge:number,color:number,roof:number,hip:number) {
+  const {shell,joinery,hardware}=c
+  const u=w/2, v=d/2, length=u-hip
+  for(const s of [-1,1]) {
+    shell.face([[-u,eave,v*s],[u,eave,v*s],[length,ridge,0],[-length,ridge,0]],
+      [shade(roof,.81),shade(roof,.945),shade(roof,1.092),roof])
+    shell.face([[u*s,eave,-v],[u*s,eave,v],[s*length,ridge,0]],hip?roof:shade(color,.78))
+    joinery.box(0,eave-.07,v*s,w+.178,.131,.153,shade(roof,.676))
+    joinery.beam([u*s,eave,v],[s*length,ridge,0],.062,roof)
+    joinery.beam([u*s,eave,-v],[s*length,ridge,0],.062,roof)
+    if(!hip) {
+      joinery.box(u*s,eave-.064,0,.106,.124,d,shade(color,.69))
+      if(ridge-eave>1.86) {
+        joinery.box(u*s,eave+.742,0,.071,.76,.54,0x3a3433)
+        joinery.box(u*s,eave+.347,0,.154,.093,.766,0xcbb69b)
+        joinery.box(u*s,eave+.742,0,.092,.767,.042,0x8c7257)
+      }
+    }
+    // Faded clay from small repairs rather than a regular tile grid.
+    for(let j=0;j<8;j++) {
+      const t=.046+hardware.rng()*.861, t2=t+.029+hardware.rng()*.051
+      const x=(hardware.rng()*1.62-.906)*(u-hip*t2)
+      const z=v*(1-t)*s, z2=v*(1-t2)*s
+      const y=eave+(ridge-eave)*t+.012, y2=eave+(ridge-eave)*t2+.012
+      const end=Math.min(u-hip*t2-.002,x+.16+.41*hardware.rng())
+      hardware.face([[x,y,z],[end,y,z],[end,y2,z2],[x,y2,z2]],shade(roof,.72+.378*hardware.rng()))
+    }
+  }
+  joinery.box(0,ridge,0,2*length+.072,.091,.113,shade(roof,1.146))
+}
+
+// The cheeks and the little ridge terminate at the main roof, including
+// on a shallow pitch. The front faces the street away from the chimney.
+function dormer(c:Courses,x:number,d:number,eave:number,rise:number,roof:number) {
+  const {shell,joinery}=c
+  const z=d*.428, sill=eave+.144*rise, lintel=sill+1.04
+  const cap=lintel+.405, back=(y:number)=>d*.5*(1-(y-eave)/rise)
+  const trim=0xe6cda5
+  panel(shell,x,sill,z,1.42,1.04,trim)
+  shell.face([[x-.71,lintel,z],[x+.71,lintel,z],[x,cap,z]],trim)
+  panel(shell,x,sill+.12,z+.017,.87,.792,0x201e29,0x394854)
+  joinery.box(x,sill+.522,z+.04,.047,.79,.05,trim)
+  joinery.box(x,sill+.11,z+.04,1.16,.084,.19,trim)
+  for(const side of [-1,1]){
+    const u=x+.71*side, edge=x+.84*side
+    shell.face([[u,sill,z],[u,lintel,z],[u,lintel,back(lintel)]],shade(trim,.72))
+    shell.face([[edge,lintel,z+.14],[x,cap+.066,z+.14],[x,cap+.066,back(cap+.066)],[edge,lintel,back(lintel)]],roof)
+    joinery.beam([edge,lintel,z+.14],[x,cap+.066,z+.14],.084,shade(roof,.76))
+  }
+}
+
+// The gabled storey on a merchant's house meets the long roof in a valley.
+// Both valley endpoints are on the pitch, so no intersecting roof planes
+// protrude through the back, including on the shallow uphill lots.
+function loft(c:Courses,x:number,half:number,d:number,eave:number,rise:number,wall:number,roof:number) {
+  const {shell,joinery}=c
+  const z=d*.5, peak=eave+rise*.935, tail=d*.0325
+  const brow=shade(wall,1.08)
+  shell.face([[x-half,eave,z],[x+half,eave,z],[x,peak,z]],[wall,wall,brow])
+  const edge=shade(roof,.69)
+  for(const s of [-1,1]) {
+    const u=x+half*s
+    shell.face([[u,eave,z],[x,peak,z],[x,peak,tail]],[edge,roof,shade(roof,.92)])
+    shell.face([[u,eave,z],[u,eave,z+.24],[x,peak,z+.24],[x,peak,z]],roof)
+    joinery.beam([u,eave,z+.24],[x,peak,z+.24],.123,edge)
+    joinery.beam([u,eave,z+.058],[x,peak,z+.058],.11,creamTint)
+  }
+  joinery.beam([x,peak,tail],[x,peak,z+.24],.095,shade(roof,1.12))
+  const h=Math.min(.98,rise*.45)
+  panel(shell,x,eave+.218,z+.041,.751,h,0x312e30,0x4a5551)
+  joinery.box(x,eave+.158,z+.08,.99,.109,.17,brow)
+  joinery.box(x,eave+.218+h*.5,z+.067,.049,h,.046,brow)
+  joinery.box(x,eave+.218+h*.73,z+.067,.762,.04,.048,brow)
+}
+
+// A timber vestibule set into the plaster, with brackets tucked beneath
+// the projecting hood. Keep clear of the upstairs gallery and shop blind.
+function hood(c:Courses,x:number,y:number,roof:number) {
+  const {joinery,hardware}=c
+  const top=Math.min(2.59,y-.15)
+  for(const s of [-1,1]) {
+    const u=x+s*.71
+    joinery.box(u,top*.5,.114,.122,top,.18,0x78503d)
+    joinery.beam([u,top-.61,.152],[u,top-.27,.689],.089,smoked)
+    hardware.box(u,.268,.111,.165,.536,.23,0x8b7e6d)
+  }
+  joinery.box(x,top-.113,.373,1.743,.101,.858,roof,.265)
+  joinery.box(x,top-.26,.772,1.77,.102,.067,shade(roof,.61))
+}
+
+function shopfront(c:Courses,w:number,h:number,shutter:number) {
+  const {joinery,shell}=c
+  const top=Math.min(2.83,h-.063)
+  panel(shell,0,0,.016,w-.106,top,shade(shutter,.58),shutter)
+  joinery.box(0,top-.118,.092,w,.218,.193,shade(shutter,1.13))
+  for(const s of [-1,1]) {
+    joinery.box(s*(w/2-.127),top*.5,.091,.175,top,.147,shutter)
+    joinery.box(s*(w/2-.127),.19,.106,.232,.38,.18,0x908371)
+  }
+}
+
+// Window boxes sit under a single upper casement, never on a balcony rail.
+function herbs(c:Courses,x:number,y:number) {
+  const {joinery,hardware}=c
+  joinery.box(x,y-.169,.186,1.084,.203,.281,0x874837)
+  hardware.box(x,y-.099,.186,1.146,.064,.303,0xb36a4a)
+  for(let i=0;i<6;i++) {
+    const u=x-.409+i*.164
+    const a=y+.083+.116*hardware.rng()
+    const tint=i%2?0x627038:0x46583a
+    joinery.face([[u-.074,y-.075,.239],[u-.125,a,.264],[u+.083,a-.053,.212],[u+.084,y-.072,.239]],tint)
+    hardware.face([[u,y-.065,.257],[u+.114,a+.018,.173],[u+.109,y-.06,.314]],0x687648)
+    if(i%3!==0) panel(hardware,u-.037,a-.067,.265,.087,.083,i%2?0xd45439:0xe6b052)
+  }
+}
+
+// Deep framing and an uneven shelf of local wares break up the panes of
+// light at street level. The stock is painted only at walking distance.
+function display(c:Courses,x:number,y:number,w:number,shutter:number,inn:boolean) {
+  const {hardware,joinery}=c
+  for(const s of [-1,1]) {
+    joinery.box(x+s*w*.5,y+.736,.099,.094,1.508,.107,shade(shutter,1.43))
+  }
+  hardware.box(x,y+.242,.076,w,.064,.041,0x604536)
+  const count=inn?5:3
+  for(let i=0;i<count;i++) {
+    const u=x+((i+.5)/count-.5)*w, h=.127+.216*hardware.rng()
+    const tint=[0x50413a,0x794c32,0x3f4841][i%3]
+    const a=y+.256
+    if(inn) {
+      hardware.face([[u-.091,a,.06],[u-.077,a+h*.79,.06],[u-.032,a+h,.06],[u+.032,a+h,.06],
+        [u+.077,a+h*.79,.06],[u+.091,a,.06]],tint)
+      panel(hardware,u,a+h,.06,.066,.105,tint)
+    } else {
+      panel(hardware,u,a,.06,w*.24,h,tint)
+      panel(hardware,u,a+h,.06,w*.27,.056,shade(tint,1.27))
+      panel(hardware,u,a+h*.31,.061,w*.16,.067,0x976f4b)
+    }
+  }
+}
+
+function gallery(c:Courses,x:number,y:number,w:number) {
+  const {joinery,hardware}=c
+  joinery.box(x,y-.073,.389,w,.137,.784,0x72665b)
+  joinery.box(x,y+.858,.731,w,.044,.049,coal)
+  const posts=Math.ceil(w/.189)
+  for(let i=0; i<=posts; i++) {
+    const u=x+w*(i/posts-.5)
+    if(i%5===0||i===posts) joinery.box(u,y+.413,.736,.055,.866,.055,coal)
+    else panel(hardware,u,y,.736,.026,.866,coal)
+    if(i%4===1) hardware.beam([u,y-.653,.031],[u,y-.129,.57],.058,smoked)
+  }
+  for(const s of [-1,1]) joinery.box(x+s*w*.5,y+.856,.393,.037,.043,.642,coal)
+}
+
+function awning(c:Courses, x:number,y:number,width:number,pigment:number,striped=false) {
+  c.joinery.box(x,y-.145,.446,width,.078,.965,pigment,.287)
+  c.joinery.box(x,y-.331,.886,width,.142,.052,shade(pigment,.87))
+  for(const s of [-1,1]) {
+    const end=x+s*(width/2-.12)
+    c.hardware.beam([end,y-.742,.029],[end,y-.271,.825],.042,coal)
+  }
+  const n=2*Math.floor(width/.924)+1
+  for(let j=0;j<n;j++) {
+    const u=x+width*((j+.5)/n-.5)
+    if(striped&&j%2===1) {
+      const half=width/(2*n)
+      c.joinery.face([[u-half,y+.037,-.003],[u+half,y+.037,-.003],
+        [u+half,y-.234,.92],[u-half,y-.234,.92]],0xeed5a4)
+      panel(c.joinery,u,y-.403,.915,half*2,.159,0xc8ab83)
+    }
+    else c.hardware.box(u,y-.104,.451,.034,.025,.952,shade(pigment,1.234),.287)
+  }
+}
+
+function door(c:Courses,x:number,y:number,w:number,paint:number,freight=false) {
+  const h=freight ? Math.min(3.846,y-.519) : Math.min(2.236,y-.346)
+  panel(c.shell,x,0,.058,w,h,shade(paint,.68),paint)
+  c.joinery.box(x,h+.093,.066,w+.241,.145,.188,0x887663)
+  for(const s of [-1,1]) {
+    c.joinery.box(x+s*w/2,h*.5,.071,.078,h,.105,smoked)
+    if (freight) c.hardware.beam([x+s*(w/2-.086),.271,.093],[x,h-.247,.093],.078,pitch)
+  }
+  const verticals=freight?10:4
+  for(let j=1;j<verticals;j++) panel(c.hardware,x+w*(j/verticals-.5),.01,.067,.014,h-.037,shade(paint,.603))
+  if (freight) c.joinery.box(x,h/2,.094,.088,h,.089,fir)
+  else {
+    panel(c.hardware,x,h-.485,.08,w-.208,.376,0x272727,0x493b34)
+    c.hardware.box(x+w*.353,1.106,.114,.066,.059,.084,0x9b7847)
+    c.hardware.box(x,.13,.096,w-.057,.167,.039,shade(paint,.744))
+    for(const s of [-1,1]) c.hardware.box(x+s*w*.265,h-.301,.097,.036,.375,.033,smoked)
+  }
+}
+
+function rippledCloth(c:Courses,w:number,h:number) {
+  const {joinery,hardware}=c
+  const end=w*.417,y=h-.367
+  for(const s of [-1,1]) joinery.beam([s*end,y-.121,0],[s*end,y,.691],.033,iron)
+  const height=(x:number)=>y-.184*(1-(x/end)**2)
+  let last=-end
+  for(let k=1;k<=7;k++){
+    const x=end*(2*k/7-1)
+    joinery.tube([last,height(last),.678],[x,height(x),.678],.009,pitch,.009,4)
+    if(k>=2&&k<6){
+      const a=last+.061, b=x-.061, length=.397+hardware.rng()*.537, f=.751+hardware.rng()*.087
+      const color=[0xffe5b4,0xa54136,0x61938e,0xe1a75a][k-2]
+      joinery.face([[a,height(a),.668],[b,height(b),.669],[b-.079,height(b)-length,f],[a-.11,height(a)-length,f-.038]],
+        [shade(color,.81),color,shade(color,.726),shade(color,.884)])
+    }
+    last=x
+  }
+}
+
+function waterfrontTrade(c:Courses,p:Parcel,w:number,eave:number,color:number) {
+  const {joinery,hardware}=c
+  const clear=Math.min(5.62,eave-.58)
+  const portal=Math.min(w*.39,5.473)
+  const side=(w-portal)*.25
+  door(c,0,eave,portal,color,true)
+  for(const s of [-1,1]) {
+    const u=s*(portal/2+side)
+    casement(c,u,clear*.397,side*1.135,clear*.517,joinery.rng()>.74?.269:0)
+    joinery.box(s*(w*.5-.22),eave/2,.091,.213,eave,.173,0x664f43)
+    if (p.kind==='works') {
+      hardware.box(u,1.067,.058,side*1.237,.402,.104,0x51483e)
+      hardware.box(u-.074,1.081,.113,side*.778,.044,.009,0x9c8668)
+    }
+  }
+  joinery.box(0,Math.min(clear+.127,4.287),.142,w*.809,.108,.173,iron)
+  if (p.kind==='works' && w>11) {
+    joinery.box(.238,eave-.361,.75,.159,.19,1.68,smoked)
+    hardware.tube([.238,eave-.37,1.571],[.238,eave-1.308,1.571],.018,coal)
+    hardware.beam([.238,eave-1.371,1.571],[.313,eave-1.268,1.571],.051,coal)
+  }
+}
+
+/** Ordinary plots range from a single low drying shed to a three-level
+ * inn. Dimensions and frontage come from the survey, not a prefab scale. */
+export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number,z:number)=>void) {
+  const {shell,joinery,hardware}=c
+  const w=p.width-.266,d=p.depth-.268
+  const cottage=p.kind==='farm', commercial=p.kind==='inn'||p.kind==='shop'
+  const yard=p.kind==='works'||p.kind==='shed'||p.kind==='store'
+  const floors=yard?1:p.height>=9.2?3:p.height>=6.54?2:1
+  const rise=Math.min(p.height-(yard?3.15:2.45*floors),d*((yard?.17:.272)+.135*shell.rng()),p.height*.396)
+  const eave=p.height-rise, storey=eave/floors
+  const tint=yard?[0x855f47,0x756554,0x846c54,0x967458][index%4]:lime[Math.floor(shell.rng()*lime.length)]
+  const pigment=shade(tint,.884+.184*shell.rng())
+  const roof=yard&&index%2?0x545752:tile[Math.floor(shell.rng()*tile.length)]
+  const shutter=paint[index%paint.length]
+  const gable=!yard && rise>1.74 && (commercial ? index%3!==0 : index%4===2 || index%7===0)
+  const hip=yard||gable||index%3!==1?0:w*(.092+.187*joinery.rng())
+  pitches(c,w,d,eave,p.height,pigment,roof,hip)
+  if (gable) {
+    const width=Math.min(2.39,w*.353)
+    loft(c,w>6.1?(index%2?-1:1)*w*.128:0,width,d,eave,rise,pigment,roof)
+  } else if(!yard && rise>1.89 && w>5.5 && (commercial||index%3===0))
+    dormer(c,(index%2?-1:1)*w*.158,d,eave,rise,roof)
+  if (!yard && (commercial || cottage || index%4!==0)) {
+    const x=(index%2?1:-1)*w*(gable?.324:.18), z=d*(gable?-.097:.126)
+    const height=p.height+.52+rise*(index%3===0?.124:.288)
+    if(index%9===5 || (commercial&&index%5===0))hearth?.(x+(commercial?.169:0),height+.244,z)
+    const bricks=index%4===1?0x945338:shade(pigment,.91)
+    const span=commercial?.758:.50
+    shell.box(x,(height+eave)*.5,z,span,height-eave,.451,bricks)
+    joinery.box(x,height-.177,z,span+.094,.081,.533,shade(bricks,.81))
+    joinery.box(x,height-.04,z,span+.183,.121,.59,shade(bricks,1.185))
+    for(const side of commercial?[-1,1]:[0]) {
+      const at=x+side*.169
+      joinery.tube([at,height,z],[at,height+.272,z],.106,0x6b4332,.091,5)
+      hardware.tube([at,height+.22,z],[at,height+.291,z],.121,smoked,.113,6)
+    }
+  }
+  const balcony=floors>1&&(p.kind==='inn'||index%8===1)
+  const lower=yard||floors===1?pigment:index%4===0?0x988778:index%3===2?shade(pigment,.735):pigment
+  for(let face=0;face<4;face++) {
+    const width=face%2?d:w
+    const front=face===0
+    turn(c,[0,w/2,0,-w/2][face],0,[d/2,0,-d/2,0][face],face*Math.PI/2,()=>{
+      render(shell,width,eave,pigment)
+      if(index===33 && face===3) netLoft(c,width,eave)
+      if (lower!==pigment) {
+        panel(shell,0,.303,.008,width,storey-.304,shade(lower,.84),lower)
+        joinery.box(0,storey-.067,.024,width,.143,.131,shade(lower,1.084))
+      }
+      if (!yard && (commercial||index%3===2)) {
+        for(const s of [-1,1]) {
+          const u=s*(width*.5-.111)
+          panel(shell,u,.29,.021,.222,eave-.317,shade(pigment,.72),0xe2cdb0)
+          for(let n=0;n<4;n++) panel(hardware,u-s*.033,n*.383+.36,.025,.289,.34,0xb4a389)
+        }
+      }
+      if (front && commercial) shopfront(c,w,storey,shutter)
+      if (commercial && face===1 && floors>1) {
+        // The side facing the drying yard carries the delivery shutter.
+        const span=width*.38
+        panel(joinery,0,.579,.047,span,1.328,shade(shutter,.7),shutter)
+        joinery.box(0,.529,.12,span+.247,.122,.281,0x826d56)
+        joinery.box(0,1.96,.084,span+.18,.14,.174,smoked)
+        for(const s of [-1,0,1])joinery.box(s*span*.495,1.246,.088,.076,1.307,.087,smoked)
+        for(const h of [.796,1.678])joinery.box(0,h,.104,span,.091,.065,shade(shutter,1.31))
+        for(let j=1;j<10;j++) panel(hardware,span*(j/10-.5),.589,.057,.013,1.302,pitch)
+      }
+      if (front&&yard) waterfrontTrade(c,p,w,eave,shutter)
+      else {
+        const n=front?Math.max(2,Math.round(width/2.589)):Math.max(1,Math.floor(width/2.89))
+        const entrance=index%2===0?0:n-1
+        for(let k=0;k<floors;k++){
+          const y=k*storey
+          for(let i=0;i<n;i++) {
+            const street=front&&k===0
+            const u=width*((i+.5)/n-.5)
+            if(street&&i===entrance) {
+              door(c,u,storey,commercial?1.332:1.076,commercial?0x855539:shutter)
+              joinery.box(u,-.039,.19,commercial?1.581:1.286,.269,.473,0x776e60)
+              if(!commercial&&!balcony&&storey>2.56) hood(c,u,storey,roof)
+              continue
+            }
+            if (!front && (k===0&&face===1&&floors>1 || (index+face*7+k+i)%5===0)) continue
+            const shop=commercial && street
+            const lit=shop||shell.rng()<.105 ? (shop?.233:.435)+.49*shell.rng():0
+            const sill=shop?.56:yard?eave*.51:.918
+            const high=yard?eave-.722:Math.min(storey-.37,2.237)
+            const bloom=!yard&&!shop&&width/n>2.24&&(front?(index+k)%3!==0:(i+index+k)%5===2)
+            const pane=shop?Math.min(1.83,width/n-.269):yard?1.625:bloom?.852:index%4===1?1.116:.879
+            casement(c,u,y+sill,pane,high-sill,lit,bloom?shutter:undefined)
+            if(shop) display(c,u,y+sill,pane,shutter,p.kind==='inn')
+            else if(front&&!yard&&!balcony&&k===1&&(index+i)%3===0) herbs(c,u,y+sill)
+          }
+          if (k===1 && front && balcony) gallery(c,0,y,w*.745)
+        }
+        if (commercial&&front) {
+          const sign=entrance===0?-1:1
+          const paper=index%4===0?0xb44332:index%3===0?0x397978:0xc88b37
+          awning(c,-sign*w/(2*n),Math.min(storey-(balcony?.235:.075),2.735),w*(1-1/n)-.28,paper,index%2===0)
+          const x=sign*w*(.5-.5/n)
+          const blade=x+sign*(width/n*.313),top=Math.max(2.614,Math.min(2.76,storey-.169))
+          joinery.box(blade,top,.515,.052,.064,1.037,iron)
+          joinery.box(blade,top-.306,.594,.084,.496,.698,0x342d29)
+          hardware.box(blade,top-.306,.594,.093,.422,.619,0xb28449)
+          hardware.box(blade,top-.306,.594,.099,.391,.582,p.kind==='inn'?0x632b25:0x243f42)
+          for(const s of [-1,1]) {
+            const u=blade+s*.052
+            if(p.kind==='inn') {
+              hardware.face([[u,top-.426,.486],[u,top-.177,.455],[u,top-.177,.689],[u,top-.426,.659]],creamTint)
+              hardware.box(u,top-.29,.718,.009,.143,.082,creamTint)
+            } else {
+              hardware.face([[u,top-.306,.385],[u,top-.201,.594],[u,top-.306,.743],[u,top-.411,.594]],creamTint)
+              hardware.face([[u,top-.306,.729],[u,top-.207,.822],[u,top-.405,.822]],creamTint)
+            }
+            hardware.box(blade,top-.048,.594+s*.214,.028,.126,.039,iron)
+          }
+        }
+        if(!yard&&face===2&&floors>1&&index%7===3) rippledCloth(c,width,storey+.193)
+        if(cottage && face===1) {
+          awning(c,-width*.14,2.526,2.774,0x63463a)
+          for(const side of [-1,1]) joinery.box(-width*.14+side*1.264,1.125,.721,.075,2.366,.074,fir)
+        }
+      }
+      if (front||face===2) {
+        const end=-width/2+.16
+        joinery.tube([end,.232,.071],[end,eave,.071],.041,shade(iron,.941),.04,6)
+        if(floors>1 && index%3!==1 && lower===pigment)joinery.box(0,storey-.047,.024,width,.099,.09,shade(pigment,.695))
+        for (const y of [.421,eave*.52,eave-.263]) hardware.box(end,y,.086,.133,.043,.083,pitch)
+        const mark=shade(pigment,.743)
+        for(let k=0;k<3;k++){
+          const x=width*(hardware.rng()-.5)*.772, v=.137+hardware.rng()*.329
+          hardware.face([[x-.391,.096,.011],[x+.149,.096,.011],[x+.109,v,.011],[x-.137,v+.066,.011]],
+            [shade(mark,.897),mark,shade(mark,1.024),shade(mark,.965)])
+        }
+      }
+    })
+  }
+}
+
+const creamTint=0xb6a17a
+
+/** The net loft's faded fish and wave mark faces the drying court. */
+function netLoft(c:Courses,w:number,h:number){
+  const b=c.joinery, chalk=0xe9cea1, ochre=0xc78845
+  const y=Math.min(1.59,h*.274)
+  b.box(0,y,.046,w,.87,.08,0x405958)
+  for(const side of [-1,1]){
+    b.box(0,y+side*.39,.092,w,.026,.017,ochre)
+    b.box(side*(w*.5-.19),h*.5,.093,.184,h,.17,smoked)
+    b.box(0,y+side*.91,.092,2.86,.096,.16,0x544738)
+  }
+  b.box(0,y,.11,2.72,1.77,.13,0x303c3b)
+  for(let j=0;j<7;j++)b.box(0,y+.73-.244*j,.18,2.61,.238,.04,shade(0x2d5356,.9+.13*b.rng()))
+  for(const s of [-1,1]){
+    b.box(s*1.29,y,.204,.067,1.76,.044,ochre)
+    b.box(0,y+s*.816,.206,2.59,.045,.042,ochre)
+  }
+  b.face([[-1,y+.19,.22],[-.69,y+.423,.22],[-.17,y+.546,.22],[.65,y+.201,.22],[-.28,y-.117,.22],[-.81,y-.041,.22]],chalk)
+  b.face([[.53,y+.193,.224],[.991,y+.56,.224],[.894,y+.18,.224]],chalk)
+  b.face([[.53,y+.193,.224],[1.04,y-.152,.224],[.894,y+.18,.224]],chalk)
+  b.tube([-.698,y+.241,.221],[-.698,y+.241,.237],.057,0x273536,.057,7)
+  for(let j=0;j<8;j++){
+    const x=j*.26-1.04
+    b.beam([x,y-.38-(j%2)*.106,.218],[x+.26,y-.38-((j+1)%2)*.106,.218],.042,ochre)
+  }
+}

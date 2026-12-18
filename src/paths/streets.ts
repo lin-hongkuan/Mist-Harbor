@@ -1,0 +1,132 @@
+import { cells, type XYZ } from '../atlas.ts'
+import { Batch, shade } from '../paint.ts'
+import { ground } from '../terrain.ts'
+import { footpaths as routes } from '../walk.ts'
+import { along, course, move, paved, slab, type Strip } from './course.ts'
+
+const iron = 0x3a3935, timber = 0x483831, pipe = 0x4e4437
+
+function wall(b:Batch,s:Strip,side:number,height:number) {
+  const n = Math.ceil(s.run/1.35)
+  for (let i=0; i<n; i++) {
+    const a=side*(s.half-.066), d=side*(s.half-.252)
+    const u=i/n, v=(i+.985)/n
+    const h=height*(.95+b.rng()*.091)
+    const p=[s.point(u,a,h),s.point(u,d,h),s.point(v,d,h),s.point(v,a,h)]
+    slab(b,p,shade(0x726658,.891+b.rng()*.18),0x51483e,h+.49)
+  }
+}
+
+function arch(b:Batch,x:number,y:number,z:number,yaw:number) {
+  b.at(x,y,z,yaw,()=>{
+    b.tube([0,-.295,0],[0,3.27,0],.084,iron,.044,7)
+    b.tube([0,-.282,0],[0,.324,0],.151,iron,.093,7)
+    b.tube([0,3.15,0],[0,3.15,.597],.027,0x584e41,.026,6)
+    b.tube([0,2.91,0],[0,3.15,.341],.018,0x625244)
+    b.tube([0,3.15,.56],[0,3.034,.56],.038,iron)
+    b.tube([0,2.99,.56],[0,3.094,.56],.152,pipe,.071,6)
+    b.tube([0,2.789,.56],[0,2.995,.56],.078,0xcca777,.117,6,.64)
+    b.tube([0,2.781,.56],[0,2.811,.56],.091,iron)
+    b.box(0,.584,.062,.22,.288,.131,0x49423c)
+  })
+}
+
+function bank(b: Batch) {
+  paved(b,routes.c01.slice(1,5),1.82,0x706353)
+  const south=routes.c02.slice(5,8), north=routes.c02.slice(11,-1)
+  paved(b,south,1.739,0x675d51)
+  paved(b,north,1.914,0x675d51)
+  wall(b,course(south,1.822)[1],1,.263)
+  wall(b,course(north,1.953)[0],-1,.174)
+  arch(b,-59.02,2.746,15.063,.487)
+}
+
+function station(b:Batch) {
+  // Two separate rear doors open onto the same gravelled service court.
+  paved(b,routes.c41.slice(2),1.608,0x655e54)
+  paved(b,routes.c42.slice(2),1.59,0x6d6356)
+  paved(b,routes.c43,1.6,0x706454)
+  const [x,y,z]=cells.tide_monitor
+  b.box(x,y-.43,z,2.44,.854,2.474,0x584e42)
+  const ends:XYZ[]=[[x+.929,y,z-1.62],[x+1.035,y,z-.157],[x+.89,y,z+1.141]]
+  for (let i=0;i<ends.length;i++) {
+    const p=ends[i]
+    b.tube(move(p,-.53),move(p,1.028),.042,iron,.039,5)
+    if (i>0) for (const h of [.944,.462])
+      b.tube(move(ends[i-1],h),move(p,h),.025,iron,.026,6)
+  }
+  // Small chart cabinet. The reader on the platform can look over the lip.
+  const a:XYZ=[x+.829,y,z-.74]
+  b.box(a[0],y+.435,a[2],.117,.872,.098,iron)
+  b.box(a[0],y+.92,a[2],.34,.096,.569,timber,0,0,.24)
+  b.box(a[0]-.011,y+.975,a[2],.294,.015,.505,0xafa289,0,0,.24)
+  const [u,h,v]=cells.tide_service
+  b.box(u,h-.53,v,2.17,1.046,2.105,0x514940)
+  for (const side of [-1,1]) {
+    const p:XYZ=[u+side*.827,h,v-.772]
+    b.beam(p,move(p,.965),.072,iron)
+  }
+  b.box(u,h+.91,v-.772,1.736,.068,.063,pipe)
+  b.box(u,h+.34,v-.772,1.712,.034,.047,iron)
+}
+
+function yardGear(b:Batch,x:number,z:number,theta:number) {
+  const floor=ground(x,z)
+  b.at(x,floor-.056,z,theta,()=>{
+    const posts:XYZ[]=[[-1.67,2.32,.03],[1.56,2.23,-.06]]
+    for (const p of posts) b.tube([p[0],-.784,0],p,.087,timber,.054,5)
+    b.beam(move(posts[0],-.094),move(posts[1],-.094),.073,pipe)
+    // Two worn panels on the drying frame. Irregular verticals are narrow
+    // enough to read as old netting when the viewer walks past at eye level.
+    for (let i=0; i<16; i++) {
+      const u=i/15
+      const a=along(posts[0],posts[1],.15+.72*u)
+      const toe:XYZ=[a[0]+.131,.563-.156*Math.sin(u*Math.PI),a[2]+.144]
+      b.beam(move(a,-.114),toe,.013,0x574b3e)
+      if (i===4 || i===6 || i===11) {
+        const crown=move(a,-.214)
+        b.tube(move(crown,-.296),crown,.057,0x814d39,.082,6)
+        b.tube(move(crown,-.11),move(crown,-.064),.084,0xa29271,.081,6)
+      }
+    }
+    for (let i=0;i<7;i++) {
+      const h=1.824-i*.21, dz=.165*i/7
+      const p:XYZ=[-1.197,h,.019+dz], q:XYZ=[1.121,h-.071,-.048+dz]
+      const mid=move(along(p,q,.53),-.059*i/3)
+      b.beam(p,mid,.013,0x51453a)
+      b.beam(mid,q,.013,0x51453a)
+    }
+    b.box(-.32,.208,.468,.831,.449,.593,0x6e5440)
+    for (const h of [.1,.38]) b.box(-.32,h,.757,.909,.074,.044,0x4c3d32)
+    b.tube([.504,0,.556],[.504,.652,.556],.234,0x796049,.218,9)
+    for (const h of [.164,.54]) b.tube([.504,h,.556],[.504,h+.032,.556],.24,iron,.238,9)
+  })
+}
+
+export function west(b:Batch) {
+  bank(b)
+  station(b)
+  paved(b,routes.c26.slice(3),1.63)
+  paved(b,routes.c27.slice(0,5),1.74)
+  paved(b,routes.c28,1.81)
+  paved(b,routes.c29,1.69)
+  paved(b,routes.c31.slice(3),1.71)
+  paved(b,routes.c32,1.694)
+  paved(b,routes.c33,1.712)
+  paved(b,routes.c11.slice(1),2.18,0x7d705c)
+  yardGear(b,-36.55,29.626,.312)
+  arch(b,-52.888,1.93,25.311,1.923)
+}
+
+export function ridge(b:Batch) {
+  for (const id of ['c34','c35','c36','c37','c38','c39','c40']) {
+    const line=routes[id]
+    const nearShelter=id==='c36'?1:0
+    const farShelter=id==='c34'||id==='c35'?-1:undefined
+    const nodes=line.slice(nearShelter,farShelter)
+    if (id==='c35'||id==='c38') nodes[0]=along(nodes[0],nodes[1],.728)
+    paved(b,nodes,1.598,0x746857)
+  }
+  paved(b,routes.c14,1.602,0x857864)
+  paved(b,routes.c55.slice(0,-3),1.604,0x786b59)
+}

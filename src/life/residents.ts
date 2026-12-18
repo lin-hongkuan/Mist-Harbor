@@ -1,0 +1,121 @@
+import type { XYZ } from '../atlas.ts'
+import { Batch, shade } from '../paint.ts'
+
+type Posture = 'listen' | 'offer' | 'sort' | 'bid' | 'sit' | 'mend'
+
+// The cloth shapes are cut from irregular sections, including the jaw and the
+// crown of the cap. The silhouettes are scenery, with no replay identity.
+type Section = [height: number, halfWidth: number, depth: number, forward: number]
+function cut(b: Batch, levels: Section[], pigment: number) {
+  let last: XYZ[] = []
+  for (const [y, w, d, z] of levels) {
+    const ring: XYZ[] = [
+      [-w * .72, y, z - d], [w * .72, y, z - d], [w, y, z + d * .12],
+      [w * .55, y, z + d], [-w * .55, y, z + d], [-w, y, z + d * .12],
+    ]
+    if (!last.length) b.face(ring, shade(pigment, .76))
+    else for (let i = 0; i < 6; i++) {
+      const j = (i + 1) % 6
+      b.face([last[i], ring[i], ring[j], last[j]], pigment)
+    }
+    last = ring
+  }
+  b.face(last.reverse(), pigment)
+}
+
+// Face local +Z. The apron, kerchief, longer oilskin and cuffs separate the
+// shapes against neighbouring stalls without any artificial outline.
+export function resident(b: Batch, version: number, pose: Posture = 'listen') {
+  b.contact(.61,0,pose==='sit'||pose==='mend'?.39:.08)
+  const coat = [0x47575a, 0x6c5042, 0x3e4846, 0x915f3b, 0x594348, 0x636242][version % 6]
+  const cap = [0x344242, 0x996849, 0x393a3a, 0x784338, 0xada183][version % 5]
+  const face = [0xb68c69, 0x9b6f50, 0xc09876, 0xaa795b][version % 4]
+  const pants = version % 3 ? 0x353a3c : 0x47423b
+  const apron = pose === 'offer' || pose === 'sort'
+  const seated = pose === 'sit' || pose === 'mend'
+  const lean = pose === 'sort' || pose === 'mend' ? .19 : pose === 'offer' ? .09 : .024
+  const h = 1.62 + (version * 7 % 10) * .022
+  const hip = seated ? .546 : .516 * h
+  const shoulder = hip + .304 * h - lean * .39
+  const broad = .193 + .012 * (version % 3)
+  for (const side of [-1, 1]) {
+    const knee: XYZ = [side * .116, seated ? .502 : h * .284, seated ? .386 : .026 - side * .044]
+    const step = (seated ? .37 : .014) - side * .084
+    const foot: XYZ = [side * .145, .085, step]
+    b.at(foot[0], 0, step, side * .118, () => {
+      cut(b, [[-.016, .069, .137, .05], [.054, .067, .137, .05], [.123, .058, .078, .011]], 0x392f29)
+    })
+    b.tube(foot, [foot[0] + .36 * (knee[0] - foot[0]), .24, step + .36 * (knee[2] - step)],
+      .062, 0x3c342f, .074, 6)
+    b.tube([side * .077, hip, 0], knee, .087, pants, .073, 6)
+    b.tube(knee, foot, .079, shade(pants, .86), .055, 6)
+    const elbow: XYZ = [side * (broad + .022), shoulder - .303, lean * .65 + .045]
+    const hand: XYZ = [side * .238, hip - .164, .072]
+    if (apron || seated) {
+      hand[0] = side * (seated ? .106 : .157)
+      hand[1] = seated ? .728 : pose === 'offer' ? 1.052 : .98
+      hand[2] = seated ? .4 : .414
+      elbow[2] += .101
+    }
+    if (pose === 'bid' && side > 0) {
+      elbow[0] += .09
+      elbow[1] += .307
+      elbow[2] += .25
+      hand[1] = shoulder + .274
+      hand[2] = .373
+    }
+    const grip: XYZ = [hand[0] - side * .013, hand[1] + (pose === 'listen' ? -.097 :
+      pose === 'bid' && side > 0 ? .098 : -.024), hand[2] + (pose === 'listen' ? .034 : .1)]
+    b.tube([side * (broad - .017), shoulder - .063, lean],
+      [elbow[0], elbow[1] - .037, elbow[2]], .088, coat, .067, 6)
+    b.tube([elbow[0], elbow[1], elbow[2] - .039], hand, .077, shade(coat, .91), .049, 6)
+    const cuff = (f: number): XYZ => [hand[0] + (elbow[0] - hand[0]) * f, hand[1] + (elbow[1] - hand[1]) * f,
+      hand[2] + (elbow[2] - hand[2]) * f]
+    b.tube(cuff(.179), cuff(-.028), .059, shade(coat, .702), .054, 5)
+    b.tube(hand, grip, .047, face, .033, 5)
+  }
+  cut(b, [[hip - (seated ? .084 : version % 2 ? .19 : .084), .215, .147, .006],
+    [hip + .158, .166, .125, lean * .34], [shoulder - .079, broad + .031, .133, lean],
+    [shoulder + .028, .134, .084, lean]], coat)
+  if (apron) {
+    const wax = version % 2 ? 0x95836a : 0x4c5b58
+    b.face([[-.17, hip - .215, .168], [.17, hip - .215, .168], [.157, hip + .158, .148 + lean * .34],
+      [-.157, hip + .158, .148 + lean * .34]], shade(wax, .86))
+    b.face([[-.157, hip + .158, .148 + lean * .34], [.157, hip + .158, .148 + lean * .34],
+      [.113, shoulder - .063, lean + .162], [-.113, shoulder - .063, lean + .162]], wax)
+    for (const s of [-1, 1]) b.beam([s * .092, shoulder - .067, lean + .158],
+      [s * .131, shoulder + .031, lean + .04], .034, wax)
+  } else if (!seated) {
+    b.face([[-.105, shoulder - .012, lean + .088], [-.031, shoulder - .207, lean * .78 + .15],
+      [.115, shoulder - .022, lean + .106]], shade(coat, .73))
+    for (const offset of [.24, .31]) b.box(-.022, shoulder - offset, lean * .62 + .133, .019, .019, .025, 0xaa8755)
+  }
+  const collar = shoulder + .016
+  b.at(0, collar, lean + .021, (version % 4 - 1.5) * .166, () => {
+    cut(b, [[-.031, .139, .119, -.008], [.063, .093, .092, .004]], shade(cap, .78))
+    cut(b, [[.051, .059, .077, .044], [.127, .093, .106, .019], [.216, .083, .099, .012]], face)
+    for (const s of [-1, 1]) {
+      b.face([[0, .163, .12], [s * .021, .112, .126], [0, .11, .154]], shade(face, s > 0 ? .88 : 1.04))
+      b.face([[s * .013, .161, .122], [s * .056, .16, .119], [s * .039, .141, .127],
+        [s * .017, .145, .126]], 0x5b4134)
+      b.face([[s * .091, .134, .011], [s * .099, .151, .002], [s * .091, .091, .01]], 0x945f42)
+    }
+    if (version % 4 === 2 || version % 4 === 3) {
+      cut(b, [[.038, .046, .068, .059], [.084, .087, .098, .032]], 0x513e33)
+    }
+    b.box(0, .087, .128, .046, .007, .009, 0x6c4538)
+    b.box(0, .153, -.056, .149, .145, .088, 0x47382e, .14)
+    cut(b, [[.173, .106, .124, .01], [.228, .109, .124, -.001], [.275, .071, .079, -.016]], cap)
+    if (version % 3 === 0) b.box(0, .187, .116, .188, .017, .116, shade(cap, .76), .113)
+    if (version % 3 === 1) b.face([[-.101, .226, -.038], [.102, .226, -.048], [.066, -.02, -.159]], cap)
+    if (version % 3 === 2) cut(b, [[.179, .107, .119, .005], [.21, .107, .119, .005]], shade(cap, .74))
+  })
+  if (seated) {
+    b.box(0, .422, 0, .445, .056, .374, 0x795540)
+    for (const x of [-.148, .148]) b.box(x, .171, 0, .066, .449, .307, 0x573e32)
+    if (pose === 'mend') {
+      b.face([[-.247, .562, .21], [-.091, .74, .419], [.159, .717, .424], [.25, .54, .228]], 0x4f6255)
+      b.beam([.096, .69, .421], [.038, .85, .471], .019, 0xc29462)
+    }
+  }
+}

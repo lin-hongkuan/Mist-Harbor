@@ -1,0 +1,133 @@
+import { MathUtils, Spherical, Vector3, Mesh, PlaneGeometry, ShaderMaterial, type Scene } from 'three'
+import type { Local } from '../life/townsfolk.ts'
+import type { Models } from '../assets.ts'
+import { terrainHeight } from '../terrain.ts'
+import { walkingSurface } from './surface.ts'
+import { createVisitor } from './model.ts'
+
+// Directions are horizontal look vectors. Elevated timber landings need
+// a deck datum because terrainHeight correctly returns seabed below them.
+export const arrivals = [
+  {name:'渔行街',x:-169,z:85.85,dx:-1,dz:.45},
+  {name:'钟楼广场',x:-239.3,z:115.3,dx:.018,dz:1},
+  {name:'鱼市岸街',x:-210,z:79.82,dx:-1,dz:.19},
+  {name:'内港码头',x:-48.1,z:14.1,y:1.2,dx:.70,dz:-1,pitch:1.258},
+  {name:'双泵房',x:-50.94,z:-11.5,y:3.2,dx:1,dz:-.27},
+  {name:'高栈道',x:4.9,z:16.8,y:12.3,dx:1,dz:.17},
+  {name:'东岬医院',x:59.9,z:24.95,y:3.6,dx:1,dz:.02},
+  {name:'北岸船厂',x:-304,z:-90.25,dx:-1,dz:.5},
+  {name:'西坡村',x:-660,z:163.26,dx:-1,dz:-.18},
+]
+const {clamp,damp}=MathUtils
+const up=new Vector3(0,1,0)
+export function createWalk(scene:Scene,assets:Models) {
+  const surface=walkingSurface(scene)
+  const {body,pose}=createVisitor(scene,assets)
+  const shadow=new Mesh(new PlaneGeometry(1.12,.86).rotateX(-Math.PI/2),new ShaderMaterial({
+    transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+    vertexShader:'varying vec2 st;void main(){st=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
+    fragmentShader:'varying vec2 st;void main(){gl_FragColor=vec4(.035,.041,.052,.51*(1.-smoothstep(.014,.98,dot(st,st))));}',
+  }))
+  shadow.userData.keepMaterial=true
+  shadow.position.y=.019
+  body.add(shadow)
+  const orbit=new Spherical(4.65,1.35,0)
+  const at=body.position, target=new Vector3(), eye=new Vector3(), next=new Vector3()
+  let ready=false, phase=0, stride=0, length=orbit.radius
+  let blocked=false
+  const stick={x:0,y:0}
+
+  function place(x:number,z:number,y?:number) {
+    // Avoid spawning within an obstacle. Search nearby land, never take a
+    // shortcut through the water while the traveller is walking.
+    for(let i=0;i<=120;i++) {
+      const r=i===0?0:.44*Math.sqrt(i)
+      const a=x+r*Math.sin(i*2.4),b=z+r*Math.cos(i*2.4)
+      const h=surface.floor(a,b,y??terrainHeight(a,b))
+      if(!Number.isFinite(h))continue
+      at.set(a,h,b)
+      target.copy(at)
+      target.y+=1.28
+      ready=true
+      blocked=false
+      body.rotation.y=orbit.theta+Math.PI
+      return true
+    }
+    return false
+  }
+  function arrive(i:number) {
+    const {x,y,z,dx,dz,pitch}=arrivals[i]
+    orbit.set(4.65,pitch??1.35,Math.atan2(-dx,-dz))
+    length=orbit.radius
+    return place(x,z,y)
+  }
+  function turn(dx:number,dy:number) {
+    orbit.theta-=dx*.005
+    orbit.phi=clamp(orbit.phi-dy*.004,.29,1.72)
+  }
+  function zoom(factor:number) {orbit.radius=clamp(orbit.radius*factor,2.35,9)}
+  function tryMove(dx:number,dz:number) {
+    const x=at.x+dx,z=at.z+dz
+    const height=surface.floor(x,z,at.y)
+    if(!Number.isFinite(height))return false
+    at.set(x,height,z)
+    return true
+  }
+  function update(dt:number,keys:Set<string>) {
+    if(!ready)arrive(0)
+    dt=clamp(dt,0,.085)
+    const sign=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
+    orbit.theta+=dt*1.97*sign('KeyQ','KeyE')
+    const u=sign('KeyD','KeyA')+stick.x, v=sign('KeyS','KeyW')+stick.y
+    const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight')||Math.hypot(stick.x,stick.y)>.9
+    const d=(sprint?4.52:1.94)*dt/Math.max(1,Math.hypot(u,v))
+    const c=Math.cos(orbit.theta),s=Math.sin(orbit.theta)
+    const dx=(u*c+v*s)*d, dz=(v*c-u*s)*d
+    const distance=Math.hypot(dx,dz)
+    const steps=Math.ceil(distance/.084)
+    const x0=at.x,z0=at.z
+    for(let i=0;i<steps;i++) {
+      const x=dx/steps,z=dz/steps
+      if(tryMove(x,z))continue
+      // Test the larger tangential component first to slide along a wall.
+      const horizontal=Math.abs(x)>Math.abs(z)
+      if(horizontal && Math.abs(x)>.0001 && tryMove(x,0))continue
+      if(Math.abs(z)>.0001 && tryMove(0,z))continue
+      if(!horizontal && Math.abs(x)>.0001 && tryMove(x,0))continue
+      break
+    }
+    const moved=Math.hypot(at.x-x0,at.z-z0)
+    blocked=distance>.001&&moved<distance*.1
+    if(moved>.00005) {
+      const yaw=Math.atan2(at.x-x0,at.z-z0)
+      const angle=yaw-body.rotation.y
+      body.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-19*dt))
+      stride+=moved/(sprint?2.3808:1.3632)
+      pose(sprint?'Run':'Walk',stride*(sprint?.7:1))
+    } else {
+      phase+=dt
+      pose('Idle',phase)
+    }
+    target.set(at.x,damp(target.y,at.y+1.28,16,dt),at.z)
+    const sx=terrainHeight(at.x+.22,at.z)-terrainHeight(at.x-.22,at.z)
+    const sz=terrainHeight(at.x,at.z+.22)-terrainHeight(at.x,at.z-.22)
+    const normal=Math.abs(sx)+Math.abs(sz)<.42 ? next.set(-sx,.44,-sz).normalize():next.set(0,1,0)
+    shadow.quaternion.setFromUnitVectors(up,normal.applyAxisAngle(up,-body.rotation.y))
+    next.setFromSpherical(orbit).add(target)
+    const reach=surface.boom(target,next)
+    length=reach<length?reach:damp(length,reach,9,dt)
+    eye.copy(next).sub(target).setLength(length).add(target)
+    eye.y=Math.max(eye.y,terrainHeight(eye.x,eye.z)+.21)
+    // Backing the camera into masonry must not fill the frame with the
+    // inside of the pack. Restore it on the way out of the obstruction.
+    body.visible=length>.91
+    let nearest=arrivals[0],min=Infinity
+    for(const a of arrivals) {
+      const dist=(a.x-at.x)**2+(a.z-at.z)**2
+      if(dist<min){min=dist;nearest=a}
+    }
+    return {name:min>135**2?'岛上小径':nearest.name,eye,aim:target,fov:49}
+  }
+  return {body,update,turn,zoom,arrive,place,stick,prepare:surface.prepare,nearby:undefined as Local|undefined,get blocked(){return blocked}}
+}
+export type Walk=ReturnType<typeof createWalk>

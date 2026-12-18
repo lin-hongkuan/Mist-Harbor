@@ -1,0 +1,224 @@
+import { fruitTrees, shadeTrees, skyline } from '../terrain/yards.ts'
+import type { XYZ } from '../atlas.ts'
+import { Batch, shade } from '../paint.ts'
+import { site } from '../site.ts'
+import { inTown } from '../district.ts'
+import { terrainHeight } from '../terrain.ts'
+import { gorse, pine, reeds } from '../terrain/botany.ts'
+
+const bark = 0x584437
+const leaf = [0x5d6b40,0x364c42,0x676536,0x3f533e,0x4e6447,0x6b793d]
+const pear = [0x76783f,0x876432,0x776637,0x5d6c40,0x927340]
+
+// Long, sloping shoulders shelter a dark hollow beneath the limb. Break
+// the outer edge into hanging sprays, with gaps between adjacent forks.
+function spray(b: Batch, [x,y,z]: XYZ, yaw: number, r: number, tone: number) {
+  const u = r*Math.cos(yaw), v = r*Math.sin(yaw)
+  const p = (a: number, h: number, s: number): XYZ => [x+a*u-s*v, y+h*r, z+a*v+s*u]
+  const heel = p(-.62,.18,.05), base = p(-.08,-.29,0)
+  const crest = p(-.16,.52+b.rng()*.27,.13)
+  const spine = p(.57,.43,-.09), end = p(1.19,.08-b.rng()*.2,-.06)
+  const dark = shade(tone,.63), tip = shade(tone,1.14)
+  for (const side of [-1,1]) {
+    const hip = p(-.29,.14,side*(.52+b.rng()*.28))
+    const lip = p(.38,.28+b.rng()*.14,side*(.60+b.rng()*.23))
+    const skirt = p(.29,-.24,side*.56)
+    const notch = p(.80,.02,side*.33)
+    b.face([heel,hip,crest],tone)
+    b.face([hip,crest,spine,lip],[tone,tip,tip,tone])
+    b.face([spine,lip,notch,end],tone)
+    b.face([hip,lip,skirt],[tone,tone,dark])
+    b.face([heel,hip,skirt,base],dark)
+    b.face([base,skirt,notch,end],dark)
+    b.face([lip,skirt,notch],shade(tone,.89))
+    const toe = p(.58,-.22-.26*b.rng(),side*.72)
+    const curl = p(.86,.01,side*(.61+.2*b.rng()))
+    b.face([lip,skirt,toe, curl],[tone,dark,dark,tone])
+    b.face([lip,curl,notch],shade(tone,.94))
+    if (b.rng() < .64) {
+      const split = p(1.06,-.21-.28*b.rng(),side*.19)
+      b.face([spine,end,split],[tone,tone,dark])
+      b.face([notch,spine,split],dark)
+    }
+    const pin = p(.44,.36,side*.46)
+    const tongue = p(.27,-.17-.26*b.rng(),side*(.83+.13*b.rng()))
+    const outer = p(.14,.19,side*.96)
+    b.face([pin,hip,outer],[tip,tone,tone])
+    b.face([outer,hip,skirt,tongue],[tone,tone,dark,dark])
+    b.face([pin,outer,tongue,lip],[tip,tone,dark,tone])
+    // A second, flatter fringe breaks the faceted outer contour, especially
+    // where the crowns sit against the chalk of a sunlit gable.
+    const fork=p(.86,.12,side*.26)
+    const strip=p(1.11,-.01,side*(.37+.19*b.rng()))
+    const bud=p(1.29,-.09-b.rng()*.27,side*.28)
+    b.face([fork,lip,strip],[tip,tone,tip])
+    b.face([fork,strip,bud,end],[tip,tone,dark,tone])
+    b.face([strip,notch,bud],dark)
+    if(side===1){
+      const edge=p(.31,.571,.34)
+      const twig=p(.71,.467,.34)
+      b.face([crest,edge,lip],[tip,tip,tone])
+      b.face([edge,twig,lip],[tip,shade(tip,1.08),tone])
+      b.face([crest,edge,twig,spine],tip)
+    }
+  }
+}
+
+// A low fork leans inland. The two old arms carry unequal platforms of
+// foliage; a younger shoot has grown up through the gap between them.
+function pollard(b: Batch, h: number, width: number, tone: number) {
+  b.contact(width*.83)
+  const p = (x: number,y: number,z: number): XYZ => [x*width,y*h,z*width]
+  const knee = p(-.094,.175,.036), fork = p(.073,.36,.016)
+  const split = p(.009,.473,.009)
+  b.tube([0,-.42,0],knee,.049*h,bark,.032*h,7)
+  b.tube(knee,fork,.034*h,bark,.027*h,6)
+  b.tube(fork,split,.029*h,bark,.021*h,5)
+  for (let j=0; j<4; j++) {
+    const a = 1.57*j+.4*b.rng()
+    b.tube(p(-.023,.086,0),p(.25*Math.cos(a),-.025,.25*Math.sin(a)),h*.021,bark,h*.006,4)
+  }
+  const phase = b.rng()*6.28
+  for (let j=0; j<6; j++) {
+    const a = phase+2.41*j+.32*b.rng(), u = Math.cos(a), v = Math.sin(a)
+    const reach = j===5 ? .13 : .55+.25*b.rng()-.045*j
+    const lift = .526+j*.058+.078*b.rng()
+    const elbow = p(.092+reach*.74*u-.09*v,lift-.13,.06+reach*.54*v+.13*u)
+    const node = p(.17+reach*u,lift,reach*v)
+    const crook = p(.029+reach*.37*u+.065*v,lift-.165-b.rng()*.064,.03+reach*.41*v)
+    b.tube(j<3 ? fork : split,crook,.018*h,bark,.014*h,5)
+    b.tube(crook,elbow,.015*h,bark,.011*h,4)
+    b.tube(elbow,node,.011*h,bark,.005*h,4)
+    const r = width*(.436+b.rng()*.147)
+    spray(b,node,a,r,shade(tone,.71+j*.077))
+    const spur = p(.12+reach*u-.26*v,lift+.084,reach*v+.25*u)
+    b.tube(elbow,spur,.008*h,bark,.003*h,3)
+    spray(b,spur,a+1.16,.79*r,shade(tone,.94+j*.055))
+    if (j%2===0) {
+      const tuft = p(.2+reach*u+.22*v,lift-.056,reach*v-.22*u)
+      b.tube(elbow,tuft,.009*h,bark,.003*h,3)
+      spray(b,tuft,a-.76,.72*r,shade(tone,.81+j*.045))
+    } else {
+      const snag = p(.25+reach*u-.16*v,lift-.14,reach*v-.04*u)
+      b.tube(crook,snag,.008*h,bark,.003*h,3)
+      b.tube(snag,p(.31+reach*u-.17*v,lift-.07,reach*v-.11*u),.003*h,bark,0,3)
+    }
+  }
+}
+
+// Low leaves and a few salt-tolerant flower heads nest against the shady
+// side of a trunk. Group colours on each plant instead of speckling a lawn.
+function thrift(b:Batch,[x,y,z]:XYZ,size:number,dye:number) {
+  for(let i=0;i<8;i++){
+    const a=i*2.4, u=Math.cos(a)*size,v=Math.sin(a)*size
+    const h=size*(.51+.37*b.rng())
+    const heel:XYZ=[x+.26*u,y-.17*size,z+.26*v]
+    const fold:XYZ=[x+.45*u,y+h*.75,z+.45*v]
+    const lip:XYZ=[x+.75*u,y+h*.53,z+.75*v]
+    b.face([heel,[fold[0]-.19*v,fold[1],fold[2]+.19*u],lip,fold],
+      [0x26392e,0x66743e,0x728042,0x405733])
+    if(i%2===1)continue
+    const tip:XYZ=[x+.42*u,y+h+.17*size,z+.42*v]
+    b.face([heel,[x+.28*u-.042*v,y,z+.28*v+.042*u],tip],0x596440)
+    const [m,n,p]=tip, r=.117*size
+    const top:XYZ=[m,n+r,p]
+    const ring:XYZ[]=[[m-r,n,p],[m,n,p+r],[m+r,n,p],[m,n,p-r]]
+    for(let j=0;j<4;j++) b.face([ring[j],ring[(j+1)%4],top],
+      [dye,shade(dye,.87),shade(dye,1.18)])
+  }
+}
+
+export function streetTrees(row: (x: number) => Batch) {
+  const plant = (x: number,z: number,h: number,w: number,paved=false) => {
+    const b = row(x)
+    const palette=x<-541 || (z>101 && Math.sin(x*.93+z*.32)>.79) ? pear : leaf
+    const tone = palette[Math.floor(b.rng()*palette.length)]
+    b.at(x,terrainHeight(x,z),z,b.rng()*1.48-.96,()=>pollard(b,h,w,tone))
+    if(paved)return
+    // Roots, grasses and flowering thrift follow the slope individually.
+    const phase=b.rng()*6.28, hue=b.rng()<.65?0xe4c989:0xc87f65
+    for(let i=0;i<6;i++){
+      const a=phase+.67*i, r=.59+b.rng()*.61
+      const u=x+r*Math.sin(a),v=z+r*Math.cos(a)
+      if(inTown(u,v,.38))continue
+      const base:XYZ=[u,terrainHeight(u,v)-.036,v]
+      if(i===0 || i===3)thrift(b,base,.34+.27*b.rng(),hue)
+      else reeds(b,base,.31+b.rng()*.49)
+    }
+  }
+  for (const [x,z,h] of site.trees) plant(x,z,h*1.47,Math.min(2.21,h*.66))
+  for (const [x,z,h,paved] of shadeTrees) {
+    plant(x,z,h,h*(paved?.35:.39),paved)
+    const b = row(x)
+    // A stone tree pit for the paved square; on the quay and in the
+    // greens the roots are hidden by untrimmed grass and low shrubs.
+    if (paved) {
+      b.at(x,terrainHeight(x,z),z,.11,()=>{
+        b.tube([0,-.15,0],[0,.09,0],.87,0x554437,.87,10)
+        for (let j=0; j<10; j++) {
+          const a = j*Math.PI/5
+          b.box(.88*Math.sin(a),.037,.88*Math.cos(a),.54,.25,.16,0x93836c,0,a)
+        }
+      })
+    }
+    for (const [u,v,size] of [[.47,-.21,.62],[-.36,-.44,.44],[-.51,.15,.33]]) {
+      const foot: XYZ = [x+u,terrainHeight(x+u,z+v)+(paved ? .09 : 0),z+v]
+      if (size>.5) gorse(b,foot,size)
+      else reeds(b,foot,size)
+    }
+  }
+  for (const [x,z,h] of skyline) {
+    const b=row(x)
+    pine(b,[x,terrainHeight(x,z),z],h,true)
+    for(let i=0;i<11;i++) {
+      const a=i*2.4, r=.82+1.87*b.rng()
+      const u=x+r*Math.cos(a),v=z+r*Math.sin(a)
+      if(inTown(u,v,.82))continue
+      const base:XYZ=[u,terrainHeight(u,v)-.1,v]
+      if(i%3===0)reeds(b,base,.58)
+      else gorse(b,base,.73+b.rng()*.82)
+    }
+  }
+
+  // Plant the rear boundaries of residential plots in runs interrupted
+  // by the cross-streets. Sample each bush on its own piece of hillside.
+  for (const p of site.buildings) {
+    if(p.x>-75 || p.z<35 || !['house','shop','inn','farm'].includes(p.kind))continue
+    const b=row(p.x), u=Math.cos(p.yaw), v=Math.sin(p.yaw)
+    const setback=(p.depth*.5+1.8+b.rng()*.86)*(p.front<0?1:-1)
+    const reach=p.width*.89, seed=2*b.rng()-1
+    for(let k=0;k<=reach;k++){
+      const s=k-reach*.5+p.width*seed*.29
+      const t=setback+.31*Math.sin(k*1.73)
+      const x=p.x+s*u-t*v, z=p.z+s*v+t*u
+      if(inTown(x,z,.74))continue
+      const y=terrainHeight(x,z)
+      if(y<2 || Math.abs(terrainHeight(x+.56,z)-y)>.73)continue
+      gorse(b,[x,y-.136,z],.78+.52*b.rng())
+      if(k%3===0)reeds(b,[x,y-.063,z],.68+b.rng()*.73)
+    }
+  }
+  for(const [x,z,h] of fruitTrees)plant(x,z,h,1.84)
+
+  // Group shrubs along the two narrow greens at the fork in Fish Row.
+  // In West Slope the same low clumps follow the lane outside the orchard
+  // fences. The gaps protect the steps and the carts' turning circle.
+  for(const [x,z,dx,dz] of [
+    [-198,105,3,-5],[-186,99,2,3],[-191,107,-1,2.4],[-214,86,3,-1.1],
+    [-282,95,-4,.8],[-288,101,-4,-1.2],[-218,118,2,-3],[-175,117,-3,1.2],
+    [-174,128,-4,1.4],[-239,101,5,.8],
+    [-657,160,14,2.6],[-661,167,6,.8],[-684,151,-1,4],[-672,146,3,.5],
+  ]){
+    const b=row(x), n=Math.ceil(Math.hypot(dx,dz)*1.33)
+    for(let i=0;i<=n;i++){
+      const u=x+i/n*dx+.32*b.rng(),v=z+i/n*dz+.41*b.rng()
+      if(inTown(u,v,.65))continue
+      const h=terrainHeight(u,v)
+      if(Math.abs(terrainHeight(u+.4,v)-h)>.36||Math.abs(terrainHeight(u,v+.42)-h)>.36)continue
+      const size=.47+.56*b.rng()
+      gorse(b,[u,h-.094,v],size)
+      if(i%3===0&&!inTown(u-.36,v-.44,.29))
+        thrift(b,[u-.36,terrainHeight(u-.36,v-.44)-.03,v-.44],.54,0xddbc78)
+    }
+  }
+}
