@@ -171,7 +171,17 @@ function herbs(c:Courses,x:number,y:number) {
     const tint=i%2?0x627038:0x46583a
     joinery.face([[u-.074,y-.075,.239],[u-.125,a,.264],[u+.083,a-.053,.212],[u+.084,y-.072,.239]],tint)
     hardware.face([[u,y-.065,.257],[u+.114,a+.018,.173],[u+.109,y-.06,.314]],0x687648)
-    if(i%3!==0) panel(hardware,u-.037,a-.067,.265,.087,.083,i%2?0xd45439:0xe6b052)
+    if(i%3!==0) {
+      const dye=i%2?0xc84a36:0xe6ad53
+      for(let petal=0;petal<5;petal++){
+        const angle=petal*1.257+i*.81
+        const dx=.063*Math.cos(angle),dy=.05*Math.sin(angle)
+        hardware.face([[u,a-.03,.306],[u+dx-.48*dy,a+dy-.03+.48*dx,.287],
+          [u+dx*1.13,a+dy*1.13-.03,.302],[u+dx+.52*dy,a+dy-.03-.52*dx,.299]],
+          [shade(dye,.68),dye,shade(dye,1.26),dye])
+      }
+      panel(hardware,u-.013,a-.043,.309,.029,.025,0xffda90)
+    }
   }
 }
 

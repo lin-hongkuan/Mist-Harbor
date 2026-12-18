@@ -10,16 +10,28 @@
 <body>
 <main id="app">
   <canvas id="sea" tabindex="0" aria-label="雾港三维回放，左键环绕，右键平移，滚轮缩放"></canvas>
-  <div id="loader"><div class="loading-inner">
-    <div class="loading-mark" data-icon="rose"></div>
-    <div class="loading-title" id="loadingText">雾港</div>
+  <div id="loader">
+    <div class="jacket-top">
+      <span><i data-icon="rose"></i> 望潮海峡 <em></em> 旧盐港</span>
+      <button id="people">人物志 <i data-icon="down"></i></button>
+    </div>
+    <div class="loading-inner">
     <div class="loading-sub">MIST HARBOR</div>
+    <h1 class="loading-title" id="loadingText">雾港的两道闸</h1>
+    <p class="lead">封航钟响时，沈小满还攥着父亲的袖口。<br>雾从外湾涌来，最后一艘船在等潮水落下。</p>
     <div class="loading-bar"><div class="loading-fill"></div></div>
-    <p class="loading-status" id="loadDetail" role="status">尚未启动 3D 渲染</p>
-    <button id="enter">进入雾港</button>
+    <p class="loading-status" id="loadDetail" role="status"></p>
+    <div class="jacket-links">
+      <button id="readStory" data-icon="book">阅读故事</button>
+      <button id="enter" data-icon="play">进入 3D 放映</button>
+    </div>
     <button hidden id="retry">返回启动页</button>
-    <p id="startupNote">如果电脑曾在启动时死机，请先关闭此页，改用同目录的 CPU 启动器。</p>
-  </div></div>
+    </div>
+    <footer class="jacket-bottom">
+      <span id="startupNote">阅读无需开启 3D。图形设备不稳定时，请使用离线版 CPU 启动器。</span>
+      <span>全四章 <em></em> 海港纪事</span>
+    </footer>
+  </div>
   <div id="ui" hidden>
     <header class="topbar">
       <div class="brand"><span class="brand-mark">雾港</span><span class="brand-sub">Mist Harbor</span></div>
@@ -140,6 +152,11 @@
 </main>
   <div id="popover" hidden></div>
   <div role="status" id="toast" hidden></div>
+  <dialog id="pages" aria-labelledby="pageTitle">
+    <header><span>雾港的两道闸</span><button id="closePages" aria-label="合上书页" data-icon="close"></button></header>
+    <article id="pageBody" tabindex="0"><div id="folio"></div><h2 id="pageTitle"></h2><div id="textBody"></div></article>
+    <nav aria-label="阅读导航"><button id="prevPage">上一章</button><button id="changePage">人物志</button><button id="nextPage">下一章</button></nav>
+  </dialog>
   <dialog id="walkMenu" aria-labelledby="walkTitle">
     <button id="walkClose" data-icon="close" aria-label="关闭游玩菜单"></button>
     <header><i data-icon="rose"></i><h2 id="walkTitle">雾港漫游</h2></header>

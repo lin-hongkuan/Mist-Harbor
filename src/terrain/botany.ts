@@ -60,6 +60,7 @@ function spray(b:Batch,start:XYZ,a:number,r:number,drop:number,width:number,tone
     if(u>.06)b.face([corner,lip,pt(.59,0,1.18)],shadeSide)
     return
   }
+  const shell=b.cursor
   const under=pt(.28,0,.637)
   for(const s of [-1,1]){
     const w=width*s
@@ -101,6 +102,7 @@ function spray(b:Batch,start:XYZ,a:number,r:number,drop:number,width:number,tone
       b.face([right,lip,end],shadeSide)
     }
   }
+  b.softenCrown(shell,pt(.5,0,.31),.49)
   if(level===2)b.tube(pt(0,0,.31),pt(.707,0,.33),.029*r,bark,.009*r,3)
 }
 
@@ -156,6 +158,7 @@ export function pine(b:Batch,p:XYZ,h:number,near:boolean) {
 // Attach scalloped crowns to a broad, wind-sheared shoulder, with dark
 // returns below the skirt. The sides are staggered to break radial ridges.
 function leaves(b:Batch,base:XYZ,r:number,h:number,tone:number,level:Detail) {
+  const start=b.cursor
   const phase=tau*b.rng(), top=move(base,.167*r,h*.928,.109*r)
   const n=level===2?8:level===1?6:5
   const rim:XYZ[]=[], ledge:XYZ[]=[]
@@ -189,6 +192,7 @@ function leaves(b:Batch,base:XYZ,r:number,h:number,tone:number,level:Detail) {
       b.face([l,m,toe],shadow)
     }
   }
+  if(level)b.softenCrown(start,move(base,.04*r,h*.41,0),.69)
 }
 function groveTree(b:Batch,p:XYZ,h:number,level:Detail) {
   const tone=choose(b,copses),phase=tau*b.rng(), wood=0x625044

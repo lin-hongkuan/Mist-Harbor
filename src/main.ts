@@ -2,6 +2,7 @@ import { guest } from './cast.ts'
 import './studio.css'
 import './style.css'
 import './walkHud.css'
+import { bookshelf } from './bookshelf.ts'
 import { createDossier } from './dossier.ts'
 import type { CameraMode } from './camera.ts'
 import { studioIcons } from './studioIcons.ts'
@@ -832,8 +833,10 @@ function finishStart(){
   loopId=requestAnimationFrame(nextFrame)
 }
 const enter=btn('enter')
+bookshelf(input)
+if(options.get('mode')==='walk')enter.lastChild!.textContent='进入 3D 漫游'
 if(software){
-  enter.textContent='使用 CPU 进入'
+  enter.lastChild!.textContent='使用 CPU 进入'
   el('startupNote').textContent='使用软件渲染，保留原画质。加载会更慢，移动时帧率可能较低。'
 }
 enter.onclick=()=>{

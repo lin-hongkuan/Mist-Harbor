@@ -5,6 +5,7 @@ import { site } from '../site.ts'
 import { inTown } from '../district.ts'
 import { terrainHeight } from '../terrain.ts'
 import { gorse, pine, reeds } from '../terrain/botany.ts'
+import { footpaths } from '../walk.ts'
 
 const bark = 0x584437
 const leaf = [0x5d6b40,0x364c42,0x676536,0x3f533e,0x4e6447,0x6b793d]
@@ -13,6 +14,7 @@ const pear = [0x76783f,0x876432,0x776637,0x5d6c40,0x927340]
 // Long, sloping shoulders shelter a dark hollow beneath the limb. Break
 // the outer edge into hanging sprays, with gaps between adjacent forks.
 function spray(b: Batch, [x,y,z]: XYZ, yaw: number, r: number, tone: number) {
+  const start=b.cursor
   const u = r*Math.cos(yaw), v = r*Math.sin(yaw)
   const p = (a: number, h: number, s: number): XYZ => [x+a*u-s*v, y+h*r, z+a*v+s*u]
   const heel = p(-.62,.18,.05), base = p(-.08,-.29,0)
@@ -53,6 +55,15 @@ function spray(b: Batch, [x,y,z]: XYZ, yaw: number, r: number, tone: number) {
     const bud=p(1.29,-.09-b.rng()*.27,side*.28)
     b.face([fork,lip,strip],[tip,tone,tip])
     b.face([fork,strip,bud,end],[tip,tone,dark,tone])
+    // Short, tapering dabs interrupt the outer profile in side light.
+    for(let i=0;i<5;i++){
+      const f=.23+i*.202, lift=.24-.25*f+.11*Math.sin(yaw*3+i*11+side)
+      const s=side*(.91-.47*f)
+      const corner=p(f+.09,lift+.11,s)
+      const outerTip=p(f+.23,lift-.12-.18*Math.cos(i*7+yaw),s+side*.22)
+      b.face([p(f-.11,lift,s-side*.19),corner,outerTip,p(f+.05,lift-.086,s)],
+        [tone,tip,i%2?dark:tone,tone])
+    }
     b.face([strip,notch,bud],dark)
     if(side===1){
       const edge=p(.31,.571,.34)
@@ -62,6 +73,7 @@ function spray(b: Batch, [x,y,z]: XYZ, yaw: number, r: number, tone: number) {
       b.face([crest,edge,twig,spine],tip)
     }
   }
+  b.softenCrown(start,p(.23,.07,0),.66)
 }
 
 // A low fork leans inland. The two old arms carry unequal platforms of
@@ -129,6 +141,36 @@ function thrift(b:Batch,[x,y,z]:XYZ,size:number,dye:number) {
 }
 
 export function streetTrees(row: (x: number) => Batch) {
+  const paths=['c13','c20','c37','c38','c39','c40'].flatMap(id=>
+    footpaths[id].slice(1).map(([u,,v],i)=>{
+      const [x,,z]=footpaths[id][i],dx=u-x,dz=v-z
+      return {x,z,dx,dz,len:dx*dx+dz*dz}
+    }))
+  function besideSteps(u:number,v:number,pad:number){
+    return paths.some(({x,z,dx,dz,len})=>{
+      const t=Math.min(1,Math.max(0,((u-x)*dx+(v-z)*dz)/len))
+      return (u-x-t*dx)**2+(v-z-t*dz)**2<pad*pad
+    })
+  }
+  // Pockets of sea thrift beside the high walk. Keep the steps and
+  // timber deck clear, leaving quiet patches between sheltering rocks.
+  for(const [x,z,length,depth] of [
+    [10.4,20.3,2.1,1.12],[15.6,19,2.9,1.31],[19.8,18.2,1.9,.82],
+    [23.5,19.7,2.7,1.14],[31.4,20.2,2.3,.92],[11.1,23.8,2.2,1.3],
+    [6.2,20.8,.94,.71],[34.8,13.7,2.6,.65],[40.8,13.8,1.8,.84]
+  ]){
+    const b=row(x)
+    for(let j=0;j<46;j++){
+      const a=j*2.399,r=Math.sqrt((j+.42)/46)
+      const u=x+r*length*Math.cos(a),v=z+r*depth*Math.sin(a)
+      const h=terrainHeight(u,v)
+      if(h<3||besideSteps(u,v,j<4?1.97:1.54)||inTown(u,v,.24)||Math.abs(h-terrainHeight(u+.18,v))>.19)continue
+      const foot:XYZ=[u,h-.045,v]
+      if(j<4)gorse(b,foot,.54+b.rng()*.36)
+      else if(j%4===0)thrift(b,foot,.24+b.rng()*.23,j%3?0xefcc88:0xd58268)
+      else reeds(b,foot,.15+b.rng()*.38)
+    }
+  }
   const plant = (x: number,z: number,h: number,w: number,paved=false) => {
     const b = row(x)
     const palette=x<-541 || (z>101 && Math.sin(x*.93+z*.32)>.79) ? pear : leaf

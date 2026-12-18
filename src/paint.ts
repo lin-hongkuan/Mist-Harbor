@@ -214,6 +214,20 @@ export class Batch {
   private matrix=identity
   private seed = 3417
   constructor(seed = 3417) { this.seed=seed }
+  get cursor(){return this.positions.length}
+  // Bend the normals within one crown towards a common rounded shell.
+  // Keep the winding of each double-sided leaf for back-face lighting.
+  softenCrown(start:number,center:XYZ,strength:number) {
+    const origin=new T.Vector3(...center).applyMatrix4(this.matrix)
+    for(let i=start;i<this.positions.length;i+=3){
+      v.fromArray(this.positions,i).sub(origin)
+      v.y*=1.42
+      v.normalize()
+      n.fromArray(this.normals,i)
+      if(n.dot(v)<0)v.negate()
+      n.lerp(v,strength).normalize().toArray(this.normals,i)
+    }
+  }
   rng() { this.seed=(Math.imul(1664525,this.seed)+1013904223)>>>0; return this.seed/4294967296 }
   contact(radius:number,x=0,z=0) {
     const foot=v.set(x,0,z).applyMatrix4(this.matrix)

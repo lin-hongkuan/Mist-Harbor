@@ -3,7 +3,7 @@ import {
   ShaderMaterial, type IUniform, type Material,
 } from 'three'
 import { hazeGLSL } from '../paint.ts'
-import { washes, washUniforms, skyWash } from './gouache.ts'
+import { washes, washUniforms, skyWash, study } from './gouache.ts'
 
 /** The same palette is used for rays in the real camera and the reflected
  * camera. Compute hues before converting to the renderer's working space. */
@@ -115,6 +115,47 @@ function clouds(time: IUniform<number>) {
       roof=a; lip=b; toe=c
     }
   }
+
+  // Each bank is continuous from the grey underside to the sunlit rim.
+  // Smooth lobes overlap, with small notches left by the crosswind.
+  function bank(az:number,alt:number,w:number,h:number,drift:number){
+    const side=Math.sin(az*12.4)>.1?1:2
+    const shoulders=Array.from({length:4},(_,i)=>[
+      .12+.234*i+.084*roll(),.118+.115*roll(),(.46+.37*roll())*(i===side?1.43:i===1||i===2?.73:.53)
+    ])
+    const count=28+Math.ceil(w*35), tilt=(roll()-.56)*.36
+    let previous:Corner[]=[]
+    for(let i=0;i<=count;i++){
+      const t=i/count, edge=Math.max(0,Math.sin(Math.PI*t))**.56
+      const x=az+(t-.5)*w, y=alt+tilt*(t-.5)*h
+      let crown=.11
+      for(const [at,r,high] of shoulders){
+        const u=(t-at)/r
+        crown=Math.max(crown,high*Math.sqrt(Math.max(0,1-u*u)))
+      }
+      const rough=.027*Math.sin(43*t+az*27)+.09*(roll()-.5)
+      const top=(crown+.12+rough)*Math.pow(edge,.54)
+      const base=(-.27+.077*Math.sin(12*t+az)+rough*.62)*Math.pow(edge,.59)
+      const row:Corner[]=[
+        [x,y+h*base],
+        [x,y+h*(base+.10*edge)],
+        [x,y+h*(base+.18*edge+.18*top+.06*edge*Math.sin(t*29))],
+        [x,y+h*(.57*top+.079*edge*Math.sin(31*t+az))],
+        [x,y+h*(top-.12*edge)],
+        [x,y+h*top],
+      ]
+      if(i){
+        const colours=[.21,.34,.65,.87,1]
+        for(let j=0;j<5;j++){
+          const tone=colours[j]+.019*Math.sin(t*8+az*23)
+          const alpha=(j===0?.55:j===4?.96:.85)*(.87+.13*edge)
+          tri(previous[j],row[j],previous[j+1],tone,alpha,drift)
+          tri(row[j],row[j+1],previous[j+1],tone,alpha,drift)
+        }
+      }
+      previous=row
+    }
+  }
   // Bearings wrap around, so the sea is also composed when looking back
   // towards the clinic or out between the reefs. Leave clear sky by the sun.
   const banks = [
@@ -136,10 +177,11 @@ function clouds(time: IUniform<number>) {
   ]
   for (const [az,alt,w,h] of banks) {
     const drift = .00039+.00059*roll()
-    fragment(az-.23*w,alt-.18*h,.88*w,.81*h,.55,drift,false)
-    fragment(az+.12*w,alt,w,h,.85,drift,true)
-    fragment(az+.04*w,alt-.47*h,.49*w,.53*h,.83,drift,false)
-    if (roll()>.38) fragment(az+w*.72,alt+.44*h,.21*w,.19*h,.86,drift,true)
+    fragment(az-.24*w,alt-.24*h,.92*w,.56*h,.48,drift,false)
+    if(h>.016)bank(az+.043*w,alt,w*1.16,h*(1.08+.44*Math.sin(az*17.4)),drift)
+    else fragment(az,alt,w,h,.79,drift,true)
+    fragment(az+.14*w,alt-.48*h,.58*w,.155*h,.65,drift,true)
+    if(roll()>.36)fragment(az+w*.67,alt+.08*h,.2*w,.16*h,.72,drift,true)
   }
   for (let j=0;j<76;j++) {
     const near = j<53
@@ -173,9 +215,16 @@ function clouds(time: IUniform<number>) {
       void main() {
         vec3 d = normalize(dir);
         float facing = pow(max(0.,dot(saltSun,d)),7.);
-        vec3 shade = mix(vec3(.398,.507,.567),vec3(.675,.738,.768),facing);
+        vec3 shade = mix(vec3(.408,.537,.64),vec3(.694,.69,.69),facing);
         vec3 edge = mix(vec3(.971,.938,.851),vec3(1.,.99,.928),facing);
-        vec3 col = mix(daylight(d),mix(shade,edge,tint.x),tint.y*smoothstep(.015,.17,d.y));
+        float lightness=tint.x;
+        ${study?`
+          // Pigment stays with the wind and changes with azimuth, never screen UV.
+          vec2 fibre=vec2(dot(d.xz,vec2(.53,.84))*3.1, d.y*8.);
+          vec3 dry=texture2D(brushSheet,fibre).rgb-.5;
+          lightness+=gouache*(dry.r*.115+dry.b*.066);
+        `:''}
+        vec3 col = mix(daylight(d),mix(shade,edge,clamp(lightness,0.,1.)),tint.y*smoothstep(.015,.175,d.y));
         gl_FragColor = vec4(saltLinear(col),1.);
         #include <colorspace_fragment>
       }
