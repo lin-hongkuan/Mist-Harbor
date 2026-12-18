@@ -95,7 +95,9 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
   if(r.width<3.4)return
   const line=r.points.map(([x,z]):XYZ=>[x,0,z])
   for(const {point:p,run,half:w} of course(line,r.width)) {
-    const count=Math.ceil(run/1.45)
+    // A long chord can disappear into the bank at a break of slope.
+    // Keep long coping blocks on level ground, split only uneven spans.
+    const count=Math.ceil(run/1.08)
     for(const side of [-1,1]) {
       const edge=side*(w-.69)
       for(let i=0;i<count;i++) {
@@ -115,7 +117,18 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
           return [a,terrainHeight(m,n)+h,c]
         }
         const stone=shade(0xb5a28a,.87+.19*b.rng())
-        masonry(b,pt(u,w-.69,.15),pt(v,w-.69,.15),pt(v,w-.5,.15),pt(u,w-.5,.15),stone,.245)
+        const inner=w-.69, outer=w-.5
+        const kerb=(left:number,right:number,depth:number)=>{
+          const mid=(left+right)*.5
+          const uneven=(l:number)=>Math.abs(pt(mid,l,0)[1]-(pt(left,l,0)[1]+pt(right,l,0)[1])*.5)>.028
+          if(depth<2 && (uneven(inner)||uneven(outer))){
+            kerb(left,mid,depth+1)
+            kerb(mid,right,depth+1)
+            return
+          }
+          masonry(b!,pt(left,inner,.15),pt(right,inner,.15),pt(right,outer,.15),pt(left,outer,.15),stone,.245)
+        }
+        kerb(u,v,0)
         // Short blocks back the uphill shoulder. Keep frontage paths open.
         const [a,,c]=p(t,w*side)
         const [m,,n]=p(t,(w+1.25)*side)

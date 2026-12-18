@@ -306,6 +306,23 @@ function waterfrontTrade(c:Courses,p:Parcel,w:number,eave:number,color:number) {
   }
 }
 
+// High pantry light on the blind side of a house. Use faces throughout so
+// the batch's random sequence for neighbouring roofs and windows stays put.
+function pantry(c:Courses,x:number,storey:number,paint:number) {
+  const y=Math.min(1.46,storey-1.12)
+  panel(c.shell,x,y,.043,1.04,.69,0x201e29,0x45525a)
+  panel(c.joinery,x,y+.69,.059,1.21,.092,0x907b65)
+  for(const s of [-1,0,1]) panel(c.joinery,x+s*.5,y,.061,.055,.69,paint)
+  panel(c.joinery,x,y+.438,.063,1.04,.043,paint)
+  panel(c.joinery,x,y-.104,.158,1.26,.083,0x99856d)
+  c.joinery.face([[x-.63,y-.021,.158],[x+.63,y-.021,.158],
+    [x+.63,y,0],[x-.63,y,0]],0xcab899)
+  for(const s of [-1,1]){
+    const u=x+s*.63
+    c.joinery.face([[u,y-.104,0],[u,y-.104,.158],[u,y-.021,.158],[u,y,0]],0x82715e)
+  }
+}
+
 /** Ordinary plots range from a single low drying shed to a three-level
  * inn. Dimensions and frontage come from the survey, not a prefab scale. */
 export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number,z:number)=>void) {
@@ -351,6 +368,21 @@ export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number
     const front=face===0
     turn(c,[0,w/2,0,-w/2][face],0,[d/2,0,-d/2,0][face],face*Math.PI/2,()=>{
       render(shell,width,eave,pigment)
+      if(p.kind==='house' && face%2===1) {
+        // Split the wet footing into stone blocks, just inside the lip of
+        // the foundation. Keep the upper edges below the painted dado.
+        const count=Math.ceil(width/.92), span=width/count
+        for(let j=0;j<count;j++) {
+          const tone=(index+3*j+face)%5
+          panel(hardware,(j+.5)*span-width/2,0,.018,span-.022,.246+tone*.009,
+            shade(0x665d50,.74+tone*.035),shade(0x928570,.83+tone*.046))
+        }
+        if(face===1 && floors>1) {
+          const offset=width>5.8?width*.221:0
+          pantry(c,index%2?offset:-offset,storey,shutter)
+          if(width>7.6) pantry(c,index%2?-offset:offset,storey,shutter)
+        }
+      }
       if(index===33 && face===3) netLoft(c,width,eave)
       if (lower!==pigment) {
         panel(shell,0,.303,.008,width,storey-.304,shade(lower,.84),lower)
@@ -389,7 +421,12 @@ export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number
               if(!commercial&&!balcony&&storey>2.56) hood(c,u,storey,roof)
               continue
             }
-            if (!front && (k===0&&face===1&&floors>1 || (index+face*7+k+i)%5===0)) continue
+            if (!front && k===0 && face===1 && floors>1) continue
+            if (!front && (index+face*7+k+i)%5===0) {
+              if(p.kind==='house' && face%2===1 && n===1)
+                turn(c,0,y,0,0,()=>pantry(c,0,storey,shutter))
+              continue
+            }
             const shop=commercial && street
             const lit=shop||shell.rng()<.105 ? (shop?.233:.435)+.49*shell.rng():0
             const sill=shop?.56:yard?eave*.51:.918

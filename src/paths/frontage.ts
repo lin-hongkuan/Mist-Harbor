@@ -37,7 +37,10 @@ function lip(b:Batch,p:XYZ,q:XYZ,width:number,drop=.265) {
   const lateral=Math.hypot(q[2]-p[2],q[0]-p[0])
   if(lateral<.025)return
   const [{point:at,half:w}]=course([p,q],width)
-  slab(b,[at(0,-w),at(0,w),at(1,w),at(1,-w)],0x766a59,0x675748,drop)
+  const top=[at(0,-w),at(0,w),at(1,w),at(1,-w)]
+  // Seat the downhill corner as well as the doorway centre on cross-slopes.
+  const depth=top.reduce((h,[x,y,z])=>Math.max(h,y-terrainHeight(x,z)+.14),drop)
+  slab(b,top,0x766a59,0x675748,depth)
 }
 
 /** Keep stair risers vertical. Seats follow the measured bank under each
@@ -53,15 +56,18 @@ function stair(b:Batch,a:XYZ,c:XYZ,width:number,iron:boolean) {
     const top=[p(u,-w,offset),p(u,w,offset),p(v,w,-offset),p(v,-w,-offset)]
     const depth=top.reduce((h,[x,y,z])=>Math.max(h,y-terrainHeight(x,z)+.185),.225)
     const color=shade(0x806d55,.89+b.rng()*.175)
-    slab(b,top,[color,color,shade(color,.903),color],shade(color,.773),depth)
+    // Wear catches the light at the downhill edge in either direction.
+    const rim=shade(color,1.135)
+    slab(b,top,rise>0?[rim,rim,color,color]:[color,color,rim,rim],shade(color,.773),depth)
   }
   if(!iron||Math.abs(rise)<.855)return
   const count=Math.max(1,Math.round(run/1.763)), side=w-.054
+  const inset=Math.min(.14/run,.5/n)
   for(let j=0;j<=count;j++){
-    const t=j/count
+    const t=inset+(1-2*inset)*j/count
     b.tube(p(t,side,-.139),p(t,side,.896),.027,0x403d39,.025,5)
   }
-  b.tube(p(0,side,.883),p(1,side,.883),.03,0x423b33,.029,5)
+  b.tube(p(inset,side,.883),p(1-inset,side,.883),.03,0x423b33,.029,5)
 }
 
 /** The town hall has three bays, served by a single broad stair. It lands
@@ -190,7 +196,8 @@ export function doorsteps(scene:Scene,skin:Paving) {
     const run=course([d.at,q],d.width)[0]
     const w=run.half
     const quad=[run.point(0,-w),run.point(0,w),run.point(1,w),run.point(1,-w)]
-    gaps.push([q[0],w+1.06,q[2]])
+    // Allow half a kerb block at each jamb, keeping the stone run between doors.
+    gaps.push([q[0],w+.64,q[2]])
     skin.cover(quad.map(([u,,v])=>[u,v]),.026,()=>sheds.has(p.kind)?0x796852:0x8e7c65,
       (u,v)=>[((u-x)*dx+(v-z)*dz)/distance,((v-z)*dx-(u-x)*dz)/distance,w])
     if (Math.abs(y-q[1])<.21||sheds.has(p.kind))continue
@@ -200,9 +207,14 @@ export function doorsteps(scene:Scene,skin:Paving) {
     const distanceToSeat=Math.min(.538,(steep?.09:.22)*distance)
     const seat=run.point(distanceToSeat/distance)
     seat[1]=y-.012
-    const extra=steep?.38:0
-    const end=extra?level(q[0]+extra*dx/distance,q[2]+extra*dz/distance):q
-    const slope=Math.abs(seat[1]-end[1])/(distance-distanceToSeat+extra)
+    // street() already overlaps the road by .232 m. Keep hard geometry
+    // inside that apron, clear of the raised curb and the walking lane.
+    let end=q, slope=Math.abs(seat[1]-q[1])/(distance-distanceToSeat)
+    // Retain the longer flight only when the short one would be too steep.
+    if(slope>1.42 && steep) {
+      end=level(q[0]+.38*dx/distance,q[2]+.38*dz/distance)
+      slope=Math.abs(seat[1]-end[1])/(distance-distanceToSeat+.38)
+    }
     if(slope>1.42 || slope<.138)continue
     lip(b,d.at,seat,d.width,.395)
     stair(b,seat,end,d.width,steep||civic.has(p.kind)||p.kind==='inn')

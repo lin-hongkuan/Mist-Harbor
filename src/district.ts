@@ -4,7 +4,7 @@ import { bankDistance } from './terrain/channel.ts'
 import { naturalHeight } from './terrain/ridges.ts'
 
 type Pad = { x:number; z:number; u:number; v:number; w:number; d:number; y:number; square:boolean; plaza:boolean }
-type Stretch = { x:number; z:number; dx:number; dz:number; size:number; inverse:number; a:number; b:number; village:boolean }
+type Stretch = { x:number; z:number; dx:number; dz:number; size:number; inverse:number; a:number; b:number; village:boolean; street:boolean }
 type District = { pads:Pad[]; routes:Stretch[]; clear:XZ[][]; drainage:Stretch[] }
 
 // Shared spatial bins for the survey, grading and planting passes. Not every
@@ -116,7 +116,7 @@ function distanceToPad(p:Pad,x:number,z:number) {
   return Math.max(Math.abs(u*p.u+v*p.v)-p.w,Math.abs(v*p.u-u*p.v)-p.d)
 }
 
-function road(points:XZ[],size:number,drainage:boolean,grade=.6) {
+function road(points:XZ[],size:number,drainage:boolean,grade=.6,street=false) {
   const line = [points[0]]
   points.slice(1).forEach(([x,z],i)=>{
     const a=points[i],dx=x-a[0],dz=z-a[1]
@@ -156,12 +156,13 @@ function road(points:XZ[],size:number,drainage:boolean,grade=.6) {
     const a=line[i-1], b=line[i]
     const [x,z]=a,dx=b[0]-x,dz=b[1]-z
     if(dx*dx+dz*dz<.000001)continue
-    const segment={x,z,dx,dz,size,inverse:1/(dx*dx+dz*dz),a:profile[i-1],b:profile[i],
+    const segment={x,z,dx,dz,size,street,inverse:1/(dx*dx+dz*dz),a:profile[i-1],b:profile[i],
       village:points===villageLane.points && x>=-782 && x<=-563 && z>103}
     visit([a,b],size+9,block=>(drainage?block.drainage:block.routes).push(segment))
   }
 }
-for (const r of site.roads) road(r.points,.5*r.width,false,r.kind==='walk' ? .76 : r.kind==='lane' ? .58 : .41)
+for (const r of site.roads) road(r.points,.5*r.width,false,
+  r.kind==='walk' ? .76 : r.kind==='lane' ? .58 : .41,r.id>='R036' && r.id<='R068')
 for (const stream of site.streams) road(stream,1.3,true)
 for (const poly of [...site.fields.map(f=>f.polygon),...site.gardens,...site.salterns,...site.quays.map(q=>q.polygon)])
   visit(poly,2.5,b=>b.clear.push(poly))
@@ -202,12 +203,18 @@ export function districtSpacing(x:number,z:number) {
     let spacing=13
     for (const p of block.pads) {
       const d=distanceToPad(p,x,z)
-      if (Math.abs(d)<1.55) return 1.62
-      if (d<5) spacing=2.86
+      if (Math.abs(d)<1.55) spacing=1.62
+      else if (d<5) spacing=Math.min(spacing,2.86)
     }
+    const nearLot=spacing<=2.86
     if (block.routes.length || block.drainage.length) spacing=Math.min(spacing,core<0?3.95:6.6)
-    for (const r of block.routes) if (setback(r,along(r,x,z),x,z)<2)
+    for (const r of block.routes) {
+      const gap=setback(r,along(r,x,z),x,z)
+      if(gap>=2)continue
+      // Resolve the narrow bank between the kerb and a downhill foundation.
+      if(r.street && nearLot && Math.abs(gap)<.95)return .94
       spacing=Math.min(spacing,core<0&&z>46&&x<-96?1.76:3.47)
+    }
     if (block.clear.length) spacing=Math.min(spacing,8)
     return spacing
   }
@@ -225,11 +232,23 @@ export function urbanHeight(x:number,z:number,naturalY:number) {
   if (block) {
     // Blend overlapping shoulders instead of letting road order decide the
     // elevation at a junction. A narrow depression receives each stream.
-    let sum=0,total=0,most=0
+    let sum=0,total=0,most=0,deck=0,weights=0,coverage=0
     for (const l of block.routes) {
       const t=along(l,x,z), gap=setback(l,t,x,z)
       if (gap>8.5) continue
       if(l.village)village=Math.max(village,fade(1.12,.33,gap))
+      if(l.street && gap<1.85) {
+        // Extend the grade through each survey joint. Clamping the height
+        // at both ends creates a flat spot every six metres on a hill.
+        const station=((x-l.x)*l.dx+(z-l.z)*l.dz)*l.inverse
+        const beyond=Math.abs(station-t)/Math.sqrt(l.inverse)
+        const reach=fade(1.85,.62,gap)*fade(l.size+1.85,l.size,beyond)
+        const w=reach*fade(l.size+1.85,0,beyond)*(l.size<1.5 ? .16 : 1)
+        const extension=Math.max(-.45,Math.min(.45,(station-t)*(l.b-l.a)))
+        deck+=w*(overlap(l.a,l.b,t)+extension)
+        weights+=w
+        coverage=Math.max(coverage,reach)
+      }
       const weight=overlap(fade(8,-.47,gap)**2,fade(3.4,.1,gap)**2*(l.size>=2?4:1),townStreet)
       paved=Math.max(paved,townStreet*fade(1.44,.44,gap))
       sum+=weight*overlap(l.a,l.b,t)
@@ -237,6 +256,8 @@ export function urbanHeight(x:number,z:number,naturalY:number) {
       most=Math.max(most,Math.min(1,weight))
     }
     if (total>.001) y=overlap(y,sum/total,most)
+    if(weights>.001)y=overlap(y,deck/weights,coverage)
+    paved=Math.max(paved,coverage)
     crown=y
     for(const l of block.drainage) {
       const d=setback(l,along(l,x,z),x,z)
@@ -257,8 +278,8 @@ export function urbanHeight(x:number,z:number,naturalY:number) {
     }
     // Hold the camber across the carriageway. Let the verge and the
     // entrance steps take the level change up to the next terrace.
-    if(paved>0) y=overlap(y,crown,.92*paved*plaza*fade(.02,.76,best))
-    if (pad) y=overlap(y,pad.y,fade(4.42,.84,best)*(1-Math.max(paved,village)*fade(.05,.98,best)))
+    if(paved>0) y=overlap(y,crown,paved*plaza*fade(.02,.46,best))
+    if (pad) y=overlap(y,pad.y,fade(4.42,.84,best)*(1-Math.max(paved*fade(.05,.46,best),village*fade(.05,.98,best))))
   }
   return y
 }
@@ -283,9 +304,8 @@ export function footingLimit(x:number,z:number,rx:number,rz:number) {
 // foundation while its opposite vertex is already on the carriageway.
 // Limit the excavation to a narrow sloping apron around that foundation.
 export function apronLimit(x:number,z:number,limit:number) {
-  if(x< -456 || x> -94 || z<48 || z>186)return limit
   const b=blockAt(x,z)
-  if(!b || !b.routes.some(r=>setback(r,along(r,x,z),x,z)<.43))return limit
+  if(!b || !b.routes.some(r=>r.street && setback(r,along(r,x,z),x,z)<.65))return limit
   let toe=Infinity
   for(const p of b.pads) {
     if(p.square)continue
