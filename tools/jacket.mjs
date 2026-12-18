@@ -16,7 +16,6 @@ try{
   page.on('pageerror',e=>errors.push(e.message))
   page.on('console',e=>{if(e.type()==='error')errors.push(e.text().slice(0,540))})
   await page.goto(new URL('../dist/Mist-Harbor.html?renderer=cpu&inspect=1',import.meta.url).href)
-  await page.locator('#enter').click()
   await page.waitForFunction(()=>window.harbor||!document.querySelector('#retry').hidden,undefined,{timeout:80000})
   assert(await page.evaluate(()=>!!window.harbor),errors.join())
   await page.keyboard.press('b')

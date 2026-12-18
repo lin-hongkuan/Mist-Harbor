@@ -18,7 +18,6 @@ const views=[
 ]
 try{
   await page.goto(new URL('../dist/Mist-Harbor.html?renderer=cpu&lighting=full&inspect=1',import.meta.url).href)
-  await page.locator('#enter').click()
   await page.waitForFunction(()=>window.harbor||!document.querySelector('#retry').hidden,undefined,{timeout:90000})
   assert(await page.evaluate(()=>!!window.harbor),errors.join())
   await page.keyboard.press('b')

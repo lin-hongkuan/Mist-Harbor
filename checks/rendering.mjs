@@ -16,7 +16,6 @@ async function choose(name){
 try{
   await page.context().setOffline(true)
   await page.goto(new URL('../dist/Mist-Harbor.html?inspect=1&place=market',import.meta.url).href)
-  await page.locator('#enter').click()
   await page.waitForFunction(()=>window.harbor)
   const native=await width()
   await choose('精细')

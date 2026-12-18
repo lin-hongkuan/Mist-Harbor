@@ -33,22 +33,16 @@ try{
   })
   const page=await context.newPage()
   page.on('console',m=>{if(m.type()==='error')errors.push(m.text())})
-  for(const target of [new URL('../dist/Mist-Harbor.html',import.meta.url).href,url.href]){
-    await page.goto(target)
-    await page.locator('#enter').waitFor()
-    await page.waitForTimeout(400)
-    assert.deepEqual(await page.evaluate(()=>window.boot),{contexts:0,workers:0,frames:0})
-  }
+  // The software-only launcher must reject an unknown backend before
+  // decoding any assets, even though there is no interstitial to click.
   const blocked=await context.newPage()
+  await blocked.addInitScript(()=>WebGL2RenderingContext.prototype.getExtension=()=>null)
   await blocked.goto(url.href)
-  await blocked.evaluate(()=>WebGL2RenderingContext.prototype.getExtension=()=>null)
-  await blocked.locator('#enter').click()
   await blocked.locator('#retry').waitFor()
   assert.match(await blocked.locator('#loadDetail').textContent(),/SwiftShader/)
   assert.equal(await blocked.evaluate(()=>window.boot.workers),0)
   await blocked.close()
-  await page.bringToFront()
-  await page.locator('#enter').click()
+  await page.goto(url.href)
   await page.waitForFunction(()=>window.harbor||!document.querySelector('#retry').hidden,undefined,{timeout:90000})
   assert(await page.evaluate(()=>!!window.harbor),await page.locator('#loadDetail').textContent()+errors.join())
   const state=()=>page.evaluate(()=>{
@@ -79,12 +73,21 @@ try{
   await page.getByRole('button',{name:'HDR 与漫反射回光',exact:true}).click()
   await page.waitForFunction(()=>window.harbor.lightMode.active==='full')
   await page.waitForTimeout(900)
+  // Opening a second tab must immediately start the ordinary film path.
+  // Intercept its context request so two scenes need not be allocated.
   const duplicate=await context.newPage()
-  await duplicate.goto(url.href)
-  await duplicate.locator('#enter').click()
+  await duplicate.addInitScript(()=>{
+    const get=HTMLCanvasElement.prototype.getContext
+    HTMLCanvasElement.prototype.getContext=function(kind,...args){
+      if(kind==='webgl2'){window.requested3D=true;return null}
+      return get.call(this,kind,...args)
+    }
+  })
+  await duplicate.goto(new URL('../dist/Mist-Harbor.html',import.meta.url).href)
   await duplicate.locator('#retry').waitFor()
-  assert.match(await duplicate.locator('#loadDetail').textContent(),/其他窗口/)
-  assert.equal(await duplicate.evaluate(()=>window.boot.contexts),0)
+  assert(await duplicate.evaluate(()=>window.requested3D))
+  assert.match(await duplicate.locator('#loadDetail').textContent(),/WebGL 2/)
+  assert(await duplicate.locator('#openFilm').isHidden())
   await duplicate.close()
   await page.bringToFront()
   const preLoss=await state()
@@ -127,5 +130,5 @@ try{
   await page.keyboard.press('Space')
   assert.equal(await page.evaluate(()=>window.harbor.player.playing),false)
   assert.deepEqual(errors,[])
-  console.log('No automatic 3D or duplicate startup. Software-only gate, paused idle, manual restore and return to film verified.')
+  console.log('Direct 3D startup, concurrent tab entry, CPU backend, idle, manual recovery and return to film verified.')
 }finally{await browser.close()}

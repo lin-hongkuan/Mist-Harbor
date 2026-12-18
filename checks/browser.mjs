@@ -46,7 +46,6 @@ async function landmark(text) {
 }
 try {
   await page.goto(url.href)
-  await click('enter')
   await holdUntil(()=>document.body.dataset.ready==='yes'||!document.querySelector('#retry').hidden)
   assert.equal(await page.getAttribute('body','data-ready'),'yes',errors.join('\n'))
   assert.equal((await state()).event,-1)

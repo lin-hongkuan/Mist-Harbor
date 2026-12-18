@@ -69,7 +69,7 @@ function glyph(id:string,key:string,name:string) {
 document.querySelectorAll<HTMLElement>('[data-icon]').forEach(n=>n.insertAdjacentHTML('afterbegin',icon(n.dataset.icon!)))
 
 let film:Replay, player:Transport, world:World, sound:HarborAudio
-let dirty=true, muted=false, touched=false, ready=false
+let dirty=true, muted=false, ready=false
 let last=0,lastChapter=-1,lastEvent=-2, loopId=0,due=0,settleUntil=0
 let remarkTimer=0
 let scrolls=new Map<number,number>()
@@ -77,7 +77,6 @@ const chapterText=new Map<number,HTMLElement[]>()
 const dossier=createDossier(jumpChapter,i=>{player.select(i);controls();redraw()},
   id=>world.camera.setMode('follow',id))
 function chooseMode(mode:CameraMode) {
-  touched=true
   tip.hidden=true
   const id=el<HTMLSelectElement>('entity-select').value
   world.camera.setMode(mode,world.camera.tracking||id)
@@ -94,7 +93,7 @@ for(const [index,id] of modeIds.entries()){
   el('modebar').append(b)
 }
 for(const [id,symbol] of presets){
-  const b=button('',()=>{touched=true;world.camera.observe(id)})
+  const b=button('',()=>world.camera.observe(id))
   b.dataset.preset=id
   b.innerHTML=icon(symbol)
   b.title=landmarks[id]().name
@@ -141,6 +140,7 @@ function configure() {
   lastChapter=-1; lastEvent=-2; scrolls=new Map()
   chapterText.clear()
   el('title').textContent=film.title
+  el('title').hidden=film.title===document.querySelector('.brand-mark')?.textContent
   el('case-info').textContent='旧盐港　/　'+film.chapters.length+' 章　·　'+film.events.length+' 件事'
   dossier.configure(film)
   document.title=film.title+' · Mist Harbor'
@@ -289,7 +289,6 @@ function update() {
   }
   for(const b of el('viewrail').querySelectorAll<HTMLButtonElement>('button[data-preset]'))
     b.classList.toggle('active',camera.mode==='free'&&b.title===camera.label)
-  el('hint').hidden=touched||camera.free||player.playing
 }
 function paintBand(){
   const {time,chapterIndex}=player.frame
@@ -371,7 +370,6 @@ function play(direction:1|-1) {
   const restart=player.play(direction)
   if(restart)sound.restart()
   if(!muted)unlock()
-  touched=true
   last=performance.now()
   sound.update(player.frame,world.camera.view,world.locate,player)
   controls();redraw()
@@ -742,7 +740,7 @@ function bind() {
       loopId=requestAnimationFrame(nextFrame)
     }
   })
-  canvas.onpointerdown=()=>{touched=true;redraw()}
+  canvas.onpointerdown=redraw
 }
 function fail(error:unknown) {
   ready=false
@@ -755,7 +753,7 @@ function fail(error:unknown) {
   el('loader').hidden=false
   el('loadingText').textContent='无法放映'
   el('loadDetail').textContent=error instanceof Error?error.message:'请确认浏览器支持 WebGL 2'
-  btn('retry').textContent='返回启动页'
+  btn('retry').textContent='重新加载'
   btn('retry').hidden=false
   btn('retry').onclick=()=>location.reload()
 }
@@ -801,14 +799,14 @@ async function start() {
     recoveryTimer=window.setTimeout(()=>{
       el('loadDetail').textContent='图形设备仍未恢复，请关闭页面。'
       btn('retry').hidden=false
-      btn('retry').textContent='返回启动页'
+      btn('retry').textContent='重新加载'
       btn('retry').onclick=()=>location.reload()
     },8000)
   })
   canvas.addEventListener('webglcontextrestored',()=>{
     if(!lost)return
     clearTimeout(recoveryTimer)
-    el('loadDetail').textContent='图形连接已恢复。若系统曾死机，请关闭页面并检查设备。'
+    el('loadDetail').textContent='图形连接已恢复，当前进度和视角已保留。'
     const retry=btn('retry')
     retry.textContent='按原画质恢复'
     retry.hidden=false
@@ -841,24 +839,16 @@ function finishStart(){
   el('loader').hidden=true
   loopId=requestAnimationFrame(nextFrame)
 }
-const enter=btn('enter')
-bookshelf(input)
-if(options.get('mode')==='walk')enter.lastChild!.textContent='进入 3D 漫游'
-if(software){
-  enter.lastChild!.textContent='使用 CPU 进入'
-}
-enter.onclick=()=>{
-  if(enter.disabled||document.hidden)return
-  enter.disabled=enter.hidden=true
+// Reading is a separate, optional route. Film and walk start immediately.
+if(options.get('mode')==='read'){
+  el('loader').classList.add('reading')
+  bookshelf(input)
+  btn('openFilm').onclick=()=>{
+    const filmURL=new URL(location.href)
+    filmURL.searchParams.delete('mode')
+    location.assign(filmURL)
+  }
+}else{
   el('loader').classList.add('busy')
-  el('loadDetail').textContent='准备启动'
-  // Keep a restored browser session on the landing page. Never initialize
-  // another copy of the island alongside an existing tab in this profile.
-  if(navigator.locks){
-    void navigator.locks.request('astra-mist-harbor-3d',{ifAvailable:true},async lock=>{
-      if(!lock)throw Error('雾港已在其他窗口运行。请先关闭原窗口。')
-      await start()
-      await new Promise<void>(done=>window.addEventListener('pagehide',()=>done(),{once:true}))
-    }).catch(fail)
-  }else void start().catch(fail)
+  void start().catch(fail)
 }

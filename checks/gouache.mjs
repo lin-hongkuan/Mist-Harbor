@@ -41,7 +41,6 @@ async function pair(name,time,index){
 try{
   await page.context().setOffline(true)
   await page.goto(new URL('../dist/Mist-Harbor.html?inspect=1&study=gouache&mode=walk',import.meta.url).href)
-  await page.locator('#enter').click()
   await page.locator('#walkTools').waitFor()
   for(const [i,name,t] of [[8,'village',8],[0,'street',0],[5,'ridge',10],[3,'dock',7],[1,'square',14],[7,'yard',5],[6,'clinic',18]])await pair(name,t,i)
   await page.keyboard.press('3')

@@ -37,7 +37,6 @@ const travel=async index=>{
 const separation=(a,b)=>Math.hypot(a[0]-b[0],a[2]-b[2])
 try{
   await page.goto(new URL('../dist/Mist-Harbor.html?inspect=1',import.meta.url).href)
-  await click('enter')
   await page.waitForFunction(()=>window.harbor)
   await click('import')
   await page.locator('#file').setInputFiles(fileURLToPath(fixture))
