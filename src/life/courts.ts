@@ -144,14 +144,30 @@ export function court(b: Batch, name: string, [a, next, opposite]: XZ[]) {
   }
   const local = (u: number, v: number, yaw: number, version: number, pose?: Parameters<typeof resident>[2]) =>
     at(u, v, yaw, () => resident(b, version, pose))
+  // A dark woven foot under the rigid basket follows the slope of the yard.
+  function yardBasket(u:number,v:number,yaw:number,r:number,lid=false) {
+    const x=(a[0]+opposite[0])/2+c*u+s*v, z=(a[1]+opposite[1])/2+c*v-s*u
+    const base=terrainHeight(x,z)+.03
+    const rim:XYZ[]=[]
+    for(let i=0;i<8;i++){
+      const angle=i*Math.PI/4+theta+yaw
+      const dx=.72*r*Math.sin(angle),dz=.72*r*Math.cos(angle)
+      rim.push([x+dx,Math.min(base-.03,terrainHeight(x+dx,z+dz)-.025),z+dz])
+    }
+    for(let i=0;i<8;i++) {
+      const p=rim[i],q=rim[(i+1)%8]
+      b.face([p,q,[q[0],base+.023,q[2]],[p[0],base+.023,p[2]]],old)
+    }
+    at(u,v,yaw,()=>creel(b,r,lid))
+  }
   switch (name) {
     case '晒网场':
       at(-3.76, -2.611, .117, () => driftNet(b, 5.39, 2.443))
       at(-4.03, .796, -.167, () => driftNet(b, 4.019, 2.109))
       at(4.415, -1.033, 1.421, () => driftNet(b, 5.96, 2.177))
       at(5.813, 2.282, .103, () => bin(b))
-      at(-6.334, 2.431, -.17, () => creel(b, .379, true))
-      at(2.933, 1.782, .044, () => creel(b, .376))
+      yardBasket(-6.334, 2.431, -.17, .379, true)
+      yardBasket(2.933, 1.782, .044, .376)
       at(2.071, -.653, .07, () => bin(b, false, .383))
       local(2.307, .525, 1.053, 2, 'mend')
       local(-3.353, -1.867, 3.02, 7, 'sort')

@@ -19,7 +19,17 @@ export function stoneCourses(material:MeshLambertMaterial) {
       shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\n vStreet=street;')
     shader.fragmentShader='varying vec3 vStreet;\n'+shader.fragmentShader.replace('#include <color_fragment>',`
       #include <color_fragment>
-      if(vStreet.z>.01) {
+      if(vStreet.z<-.01) {
+        // Worn cart tracks and small fieldstones lining the village lane.
+        float verge=-vStreet.z-abs(vStreet.y);
+        float rut=abs(abs(vStreet.y)-.81-.055*sin(vStreet.x*.57));
+        float s=vStreet.x*2.35;
+        float rock=fract(52.982*fract(floor(s)*.06711056));
+        float rim=1.-smoothstep(.19,.25,verge);
+        float joint=(1.-smoothstep(.0,.055,min(fract(s),1.-fract(s))))*(1.-smoothstep(.12,.6,fwidth(s)));
+        diffuseColor.rgb*=.94+.1*smoothstep(.23,.73,verge)-.105*(1.-smoothstep(.06,.23,rut));
+        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.25,.208,.162)*(.80+.36*rock-.27*joint),rim);
+      } else if(vStreet.z>.01) {
         float inset=vStreet.z-abs(vStreet.y);
         float walk=vStreet.z>1.7 ? .69 : .15;
         float curb=1.-smoothstep(walk-.03,walk+.03,inset);
@@ -43,10 +53,23 @@ export function stoneCourses(material:MeshLambertMaterial) {
   }
 }
 
-const sections=site.roads.flatMap(r=>r.points.slice(1).map(([x,z],i)=>{
+// Well Lane shares the last block of Clock Street in the opposite direction.
+// Only the wider street owns the paving here. Neither side is a junction.
+export const sharedBlock=(id:string,i:number)=>id==='R043' && i===5
+const sections=site.roads.flatMap(r=>r.points.slice(1).flatMap(([x,z],i)=>{
+  if(sharedBlock(r.id,i))return []
   const dx=r.points[i][0]-x,dz=r.points[i][1]-z
   return {x,z,dx,dz,inv:1/(dx*dx+dz*dz),r}
 }))
+
+const ways=site.quays.filter(q=>q.kind==='slipway').map(({polygon:[a,b,,d]})=>{
+  const width=Math.hypot(b[0]-a[0],b[1]-a[1]), length=Math.hypot(d[0]-a[0],d[1]-a[1])
+  const u=(b[0]-a[0])/width,v=(b[1]-a[1])/width
+  return (x:number,z:number)=>{
+    const across=(x-a[0])*u+(z-a[1])*v, along=(z-a[1])*u-(x-a[0])*v
+    return across>-2.65 && across<width+2.65 && along>-.58 && along<length+.58
+  }
+})
 
 /** Stop the edge stones at each junction. Also leave the approaches to
  * public squares clear of the higher wall that retains the side banks. */
@@ -94,7 +117,8 @@ export function shorePaths(cover:Paving,gaps:XYZ[]) {
 export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],gaps:XYZ[]) {
   if(r.width<3.4)return
   const line=r.points.map(([x,z]):XYZ=>[x,0,z])
-  for(const {point:p,run,half:w} of course(line,r.width)) {
+  for(const [index,{point:p,run,half:w}] of course(line,r.width).entries()) {
+    if(sharedBlock(r.id,index))continue
     // A long chord can disappear into the bank at a break of slope.
     // Keep long coping blocks on level ground, split only uneven spans.
     const count=Math.ceil(run/1.08)
@@ -103,7 +127,7 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
       for(let i=0;i<count;i++) {
         const t=(i+.5)/count
         const [x,,z]=p(t,edge)
-        if(crossing(x,z,r)) continue
+        if(crossing(x,z,r)||ways.some(inside=>inside(x,z))) continue
         if((Math.abs(x+241)<3.64 && z>104 && z<112) ||
           (r.id==='R039'&&x>-261&&x<-223))continue
         if(gaps.some(([a,radius,c])=>(x-a)**2+(z-c)**2<radius*radius))continue
@@ -133,7 +157,17 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
         const [a,,c]=p(t,w*side)
         const [m,,n]=p(t,(w+1.25)*side)
         const rise=terrainHeight(m,n)-terrainHeight(a,c)
-        if(rise<.41||crossing(a,c,r)||a>-82||c<50)continue
+        if(crossing(a,c,r)||a>-82||c<25)continue
+        if(rise<-.88) {
+          // A low stone sill and iron handrail protect the downhill edge.
+          const left=i/count,right=(i+1)/count
+          masonry(b,pt(u,w-.18,.235),pt(v,w-.18,.235),pt(v,w,.235),pt(u,w,.235),stone,.42)
+          for(const q of [left+.035/count,right-.035/count])
+            b.beam(pt(q,w-.09,.2),pt(q,w-.09,1.015),.047,0x393e3e)
+          for(const h of [.59,1.01])b.beam(pt(left,w-.09,h),pt(right,w-.09,h),.053,0x41484a)
+          continue
+        }
+        if(rise<.41)continue
         const h=.19+Math.min(.74,rise*.77)
         masonry(b,pt(u,w,h),pt(v,w,h),pt(v,w+.34,h),pt(u,w+.34,h),shade(stone,.84),h+.22)
         masonry(b,pt(u,w-.038,h+.088),pt(v,w-.038,h+.088),

@@ -315,7 +315,7 @@ function civic(c:Courses,p:Parcel) {
       joinery.box(s*6.108,9.799,-1.046,.824,.179,.817,0x5e5147)
     }
     const face=z+1.849
-    joinery.tube([0,8.406,face],[0,8.406,face+.118],.961,0x393534,.922,16)
+    joinery.tube([0,8.406,z+1.77],[0,8.406,face+.118],.961,0x393534,.922,16)
     joinery.tube([0,8.406,face+.117],[0,8.406,face+.13],.876,0xad7e43,.867,24)
     joinery.tube([0,8.406,face+.131],[0,8.406,face+.152],.823,0xecd8aa,.817,24)
     joinery.beam([-.533,8.096,face+.176],[0,8.406,face+.176],.063,coal)

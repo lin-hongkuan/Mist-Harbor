@@ -1,6 +1,6 @@
 import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
-import { ground } from '../terrain.ts'
+import { terrainHeight } from '../terrain.ts'
 import { footpaths } from '../walk.ts'
 import { along, course, flight, move, ribbon, type Strip } from './course.ts'
 
@@ -27,7 +27,7 @@ function decking(b: Batch, s: Strip) {
       [base,tar,tar,dark])
     if (b.rng() < .76) {
       const x = start + (q-start)*(.17+b.rng()*.3), size = b.rng()*.08/run
-      const z = .76 - b.rng()*1.49
+      const z = Math.max(tail+.481,.76 - b.rng()*1.49)
       b.face([p(x,z,.004),p(x+size,z,.004),p(x+size*.69,z-.37,.004),p(x,z-.476,.004)],
         b.rng()>.32 ? shade(base,.85) : shade(base,1.13))
     }
@@ -52,10 +52,10 @@ function decking(b: Batch, s: Strip) {
  * actual rock so no foot of a strut can terminate in air. */
 function bent(b: Batch, s: Strip, u: number, reinforced: boolean) {
   const { point: p, half: w } = s
-  const outer = p(u,-w+.042,-.29), inner = p(u,w+.25,-.29)
+  const outer = p(u,-w+.042,-.29), inner = p(u,w-.045,-.29)
   b.beam(outer,inner,.247,tar)
   const foot = p(u,.015)
-  const g = ground(foot[0],foot[2])
+  const g = terrainHeight(foot[0],foot[2])
   const height = Math.max(.24,foot[1] - g)
   const seat: XYZ = [foot[0],g - .134,foot[2]]
   const heel = p(u,.015,-Math.min(height+.123,2.61))
@@ -70,7 +70,7 @@ function bent(b: Batch, s: Strip, u: number, reinforced: boolean) {
   }
   if (!reinforced) return
   const [x,y,z] = p(u,-.852)
-  const base = Math.min(ground(x,z)-.55,y-1.18)
+  const base = Math.min(terrainHeight(x,z)-.55,y-1.18)
   const head = p(u,-.852,-.345)
   const toe: XYZ = [x,base,z]
   b.tube(toe,head,.175,0x483e33,.121,6)
@@ -143,27 +143,28 @@ function seam(b:Batch,s:Strip) {
   for (let k=0;k<4;k++) {
     const t=.23+b.rng()*.54, off=w+.027+b.rng()*.114
     const [x,y,z]=p(t,off)
-    const h=Math.min(y-.041,ground(x,z))
-    if(h<y-.784) continue
+    if(terrainHeight(x,z)<y-.784) continue
     for (let i=0;i<11;i++) {
       const u=x+(b.rng()-.5)*.66, v=z+(b.rng()-.5)*.37
+      // Root each blade on the actual triangle, even across a rock lip.
+      const h=Math.min(y-.041,terrainHeight(u,v),terrainHeight(u+.077,v+.027))
       const tip=.132+.427*b.rng(), lean=.052+tip*b.rng()*.544
       const toe:XYZ=[u,h-.211,v], point:XYZ=[u+lean,h+tip,v+(b.rng()-.5)*.307]
       const knee=along(toe,point,.763)
       knee[0]-=.051
       const color=b.rng()<.27?0xa49368:0x706039
+      if(h<y-.784)continue
       b.face([toe,[u+.077,h-.211,v+.027],point,knee],
         [0x393125,0x383122,color,0x796a3f])
     }
   }
 }
 
-function viaduct(b: Batch, line: XYZ[], shortApproach = false) {
-  const strips=course(line,2.22)
+function viaduct(b: Batch, strips: Strip[], shortApproach = false) {
   for (const [i,s] of strips.entries()) {
     decking(b,s)
     for (const side of [-1,1]) stringers(b,s,side)
-    bent(b,s,0,i%3===2)
+    if(!shortApproach || i>0) bent(b,s,0,i%3===2)
     if (s.run>4.32) bent(b,s,.52,false)
     const last = i === strips.length-1
     if (last) bent(b,s,1,false)
@@ -177,7 +178,11 @@ function viaduct(b: Batch, line: XYZ[], shortApproach = false) {
 export function highwalk(b: Batch) {
   const line = [...footpaths.c12]
   for (const id of ['c19','c13','c20']) line.push(...footpaths[id].slice(1))
-  viaduct(b,line)
-  viaduct(b,footpaths.c15.slice(0,-1),true)
+  // Use the same mitre and bearing for both decks at the hospital turn.
+  // The separate railing runs leave the lighthouse branch accessible.
+  const joint=line.length-1
+  const strips=course([...line,...footpaths.c15.slice(1,-1)],2.22)
+  viaduct(b,strips.slice(0,joint))
+  viaduct(b,strips.slice(joint),true)
 
 }

@@ -222,7 +222,15 @@ function gallery(c:Courses,x:number,y:number,w:number) {
     else panel(hardware,u,y,.736,.026,.866,coal)
     if(i%4===1) hardware.beam([u,y-.653,.031],[u,y-.129,.57],.058,smoked)
   }
-  for(const s of [-1,1]) joinery.box(x+s*w*.5,y+.856,.393,.037,.043,.642,coal)
+  for(const s of [-1,1]) {
+    const end=x+s*w*.5
+    joinery.box(end,y+.856,.365,.037,.043,.748,coal)
+    joinery.box(end,y+.413,.047,.044,.866,.044,coal)
+    for(const z of [.219,.391,.563]) {
+      hardware.face([[end,y-.01,z-.013],[end,y+.86,z-.013],
+        [end,y+.86,z+.013],[end,y-.01,z+.013]],coal)
+    }
+  }
 }
 
 function awning(c:Courses, x:number,y:number,width:number,pigment:number,striped=false) {
@@ -429,11 +437,18 @@ export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number
             }
             const shop=commercial && street
             const lit=shop||shell.rng()<.105 ? (shop?.233:.435)+.49*shell.rng():0
-            const sill=shop?.56:yard?eave*.51:.918
+            // One glazed door opens directly onto the gallery floor.
+            const access=front && balcony && k===1 && i===Math.floor(n/2)
+            const sill=access?.064:shop?.56:yard?eave*.51:.918
             const high=yard?eave-.722:Math.min(storey-.37,2.237)
             const bloom=!yard&&!shop&&width/n>2.24&&(front?(index+k)%3!==0:(i+index+k)%5===2)
             const pane=shop?Math.min(1.83,width/n-.269):yard?1.625:bloom?.852:index%4===1?1.116:.879
-            casement(c,u,y+sill,pane,high-sill,lit,bloom?shutter:undefined)
+            if(access) {
+              casement(c,u,y+sill,1.02,high-sill,lit)
+              panel(joinery,u,y+sill,.076,1.014,.498,shade(shutter,.72),shutter)
+              panel(hardware,u,y+.143,.085,.824,.322,shade(shutter,.7))
+              hardware.box(u+.431,y+1.054,.1,.091,.046,.065,0xbc9457)
+            } else casement(c,u,y+sill,pane,high-sill,lit,bloom?shutter:undefined)
             if(shop) display(c,u,y+sill,pane,shutter,p.kind==='inn')
             else if(front&&!yard&&!balcony&&k===1&&(index+i)%3===0) herbs(c,u,y+sill)
           }

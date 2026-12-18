@@ -368,7 +368,10 @@ export function farShore(sectors:Sectors) {
         for(let t=0;t<width;t++){
           const foot=previous[4].map((q,k)=>mix(q,row[4][k],(t+.4)/width)) as XYZ
           const height=(step>12?9.7:5.8)*(.86+.33*Math.cos(4.3*t+j*7))
-          foot[1]-=height*.035
+          // At 300–600 m the crossed trunk is thinner than a pixel.
+          // Sink the lowest branches into the skyline and close the gap
+          // with a tapered skirt of low scrub, even at tablet resolution.
+          foot[1]-=height*(.13+.049*Math.sin(3.7*t+j))
           treeline.push({brush:b,foot,h:height})
         }
       }
@@ -380,5 +383,12 @@ export function farShore(sectors:Sectors) {
       previous=row
     }
   }
-  for(const {brush,foot,h} of treeline)pine(brush,foot,h,false)
+  for(const {brush,foot,h} of treeline) {
+    const [x,y,z]=foot
+    const crown:XYZ=[x,y+.62*h,z]
+    for(const [u,v] of [[.147,.09],[-.084,.161]]) {
+      brush.face([[x-u*h,y,z-v*h],[x+u*h,y,z+v*h],crown],0x394339)
+    }
+    pine(brush,foot,h,false)
+  }
 }

@@ -51,9 +51,21 @@ function stair(b:Batch,a:XYZ,c:XYZ,width:number,iron:boolean) {
   if(Math.abs(rise)<.176){lip(b,a,c,width,.422);return}
   const n=Math.max(1,Math.ceil(Math.abs(rise)/.174))
   const offset=rise/(2*n)
+  // The paved apron also covers the bank under a flight. Clear its high
+  // corner, tapering the lift so both landings stay within one step.
+  const lift=Array.from({length:n},(_,i)=>{
+    let h=0
+    for(const t of [i/n,(i+.5)/n,(i+1)/n])for(const side of [-w,0,w]){
+      const [x,,z]=p(t,side)
+      h=Math.max(h,terrainHeight(x,z)+.055-(a[1]+(2*i+1)*offset))
+    }
+    return Math.min(.14,h)
+  })
+  for(let i=1;i<n;i++)lift[i]=Math.max(lift[i],lift[i-1]-.045)
+  for(let i=n-2;i>=0;i--)lift[i]=Math.max(lift[i],lift[i+1]-.045)
   for(let i=0;i<n;i++) {
     const u=i/n,v=(i+1)/n
-    const top=[p(u,-w,offset),p(u,w,offset),p(v,w,-offset),p(v,-w,-offset)]
+    const top=[p(u,-w,offset+lift[i]),p(u,w,offset+lift[i]),p(v,w,lift[i]-offset),p(v,-w,lift[i]-offset)]
     const depth=top.reduce((h,[x,y,z])=>Math.max(h,y-terrainHeight(x,z)+.185),.225)
     const color=shade(0x806d55,.89+b.rng()*.175)
     // Wear catches the light at the downhill edge in either direction.
@@ -200,7 +212,11 @@ export function doorsteps(scene:Scene,skin:Paving) {
     gaps.push([q[0],w+.64,q[2]])
     skin.cover(quad.map(([u,,v])=>[u,v]),.026,()=>sheds.has(p.kind)?0x796852:0x8e7c65,
       (u,v)=>[((u-x)*dx+(v-z)*dz)/distance,((v-z)*dx-(u-x)*dz)/distance,w])
-    if (Math.abs(y-q[1])<.21||sheds.has(p.kind))continue
+    if(sheds.has(p.kind)){
+      if(distance<3.5 && Math.abs(y-q[1])<distance*.28)lip(b,d.at,q,d.width)
+      continue
+    }
+    if (Math.abs(y-q[1])<.21)continue
     // On a high cut, let the bottom tread occupy the pavement apron.
     // A bulky landing would leave too little horizontal run here.
     const steep=Math.abs(y-q[1])>.51*distance

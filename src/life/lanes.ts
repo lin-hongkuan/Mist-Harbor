@@ -51,13 +51,13 @@ function barrel(b:Batch,h:number) {
 
 // A working ledge set into the bank. Board ends project out over the
 // stonework, with two corbels bearing the front corners of each shop.
-function ledge(b:Batch,w:number,d:number) {
-  b.box(0,-.859,d*.405,w,1.554,d*.831,0x635e55)
+function ledge(b:Batch,w:number,d:number,depth=1.554) {
+  b.box(0,-.082-depth/2,d*.446,w,depth,d*.91,0x635e55)
   for(let i=0;i<5;i++)b.box(0,-.081,(i+.5)*d*.2,w+.098,.162,d*.2-.012,
     shade(0x896449,.91+.16*b.rng()))
   for(const s of [-1,1]){
     const x=s*(w*.5-.113)
-    b.beam([x,-.666,d*.731],[x,-.165,d*.94],.129,old)
+    b.beam([x,-.666,d*.87],[x,-.165,d*.96],.129,old)
   }
 }
 
@@ -115,8 +115,15 @@ export function lanes(row:(x:number)=>Batch) {
           b.at(.36,.661,.466,.23,()=>creel(b,.228))
         })
       } else if(![51,52,81,114].includes(i)){
-        b.at(sign*(p.width*.5-1.163),.084,0,0,()=>{
-          ledge(b,1.419,.864)
+        const offset=sign*(p.width*.5-1.163)
+        // Seat the existing stone plinth at its downhill corners too.
+        let depth=1.554
+        for(const u of [offset-.71,offset,offset+.71])for(const v of [0,.39,.78]){
+          const h=terrainHeight(x+u*Math.cos(yaw)+v*Math.sin(yaw),z-u*Math.sin(yaw)+v*Math.cos(yaw))
+          depth=Math.max(depth,y-h+.16)
+        }
+        b.at(offset,.084,0,0,()=>{
+          ledge(b,1.419,.864,depth)
           b.at(-.329,0,.394,.039,()=>planter(b,i%3?0xeab368:0xd87156))
           b.at(.35,0,.431,-.043,()=>planter(b,i%2?0xd67c5c:0xdcd2ac))
         })

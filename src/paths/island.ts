@@ -5,7 +5,7 @@ import { terrainHeight } from '../terrain.ts'
 import { Batch, shade } from '../paint.ts'
 import { course, move, paved, ribbon, type Strip } from './course.ts'
 import { type Paving } from './surface.ts'
-import { shoulders, shorePaths } from './setts.ts'
+import { shoulders, shorePaths, sharedBlock } from './setts.ts'
 
 type Road = (typeof site.roads)[number]
 const height = (x:number,z:number) => terrainHeight(x,z)
@@ -29,13 +29,15 @@ function thoroughfare(cover:Paving,r:Road,index:number) {
   const c=pavingColor(r)
   const level=r.kind==='main'?.055:r.kind==='street'?.047:r.kind==='lane'?.04:.033
   const stone=r.kind==='main'||r.id>='R038'&&r.id<='R068'
-  for(const s of strips) {
+  for(const [i,s] of strips.entries()) {
+    if(sharedBlock(r.id,i))continue
     const {point:p,half:w}=s
     const [x0,,z0]=p(0), [x1,,z1]=p(1)
     const ux=(x1-x0)/s.run, uz=(z1-z0)/s.run
     // The east and west branches become a pedestrian forecourt where
     // the clock hall steps descend to the north edge of the square.
     const court=r.id==='R039'&&x0>-225&&x1<-259
+    const cottages=r.id==='R069' && i>=2 && i<7
     const tone=(x:number,z:number)=>{
       if(court)return 0xa39581
       const a=x-x0,b=z-z0, cross=Math.abs(b*ux-a*uz)
@@ -45,7 +47,7 @@ function thoroughfare(cover:Paving,r:Road,index:number) {
       return shade(c,1.032-.141*tread+facet+rut)
     }
     cover.cover([plane(p(0,-w)),plane(p(0,w)),plane(p(1,w)),plane(p(1,-w))],
-      level+(index%8)*.00073,tone,stone?(x,z)=>[(x-x0)*ux+(z-z0)*uz,(z-z0)*ux-(x-x0)*uz,court?9:w]:undefined)
+      level+(index%8)*.00073,tone,stone||cottages?(x,z)=>[(x-x0)*ux+(z-z0)*uz,(z-z0)*ux-(x-x0)*uz,court?9:cottages?-w:w]:undefined)
   }
 }
 

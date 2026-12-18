@@ -3,6 +3,7 @@ import { Batch, shade } from '../paint.ts'
 import { site } from '../site.ts'
 import { bankDistance } from '../terrain/channel.ts'
 import { landHeight } from '../terrain/height.ts'
+import { terrainHeight } from '../terrain.ts'
 import { fishCatch, shipyard } from './yard.ts'
 import { berth } from './berths.ts'
 import type { XZ, XYZ } from '../atlas.ts'
@@ -254,21 +255,48 @@ function slip(b:Batch,s:Strip) {
   const {len,wide,at}=s
   const r=wide/2
   const crest=Math.min(len-7.5,Math.max(0,-bankDistance(...s.p))+3.621)
-  const y0=Math.max(3.38,landHeight(...s.p)+.126)
+  const y0=Math.max(3.27,landHeight(...s.p)+.09)
   const top=(x:number)=>x<crest ? mix(y0,3.34,x/crest) : mix(3.34,-1.11,(x-crest)/(len-crest))
   const atY=(x:number,z:number,h=0)=>at3(s,x,z,top(x)+h)
+  // The shore road crosses both slipways. Keep the raised cheek walls
+  // seaward of its pavement and recess the sleepers under a timber crossing.
+  const crossing=Math.max(0,Math.min(crest-2.2,wide>11?12.6:9.5))
+  b.face([atY(0,-r),atY(0,r),atY(0,r,-.75),atY(0,-r,-.75)],slate)
   for(const [a,d] of [[0,crest],[crest,len]]) {
     b.face([atY(a,-r),atY(a,r),atY(d,r),atY(d,-r)],
       [0x645c50,0x5c544b,0x4a4941,0x565449])
     for (const side of [-1,1]) {
       const x=side*(r-.257)
-      b.beam(atY(a,x),atY(d,x),.422,slate)
+      b.beam(atY(Math.max(a,crossing),x),atY(d,x),.422,slate)
       b.face([atY(a,r*side),atY(d,r*side),point(at(d,side*r),-1.83),point(at(a,side*r),-1.83)],
         [slate,0x534e46,0x252c2a,0x323632])
       for(const f of [.226,.327]) b.beam(atY(a,side*wide*f,.157),atY(d,side*wide*f,.157),.119,iron)
     }
   }
   for(let u=.383;u<len;u+=.766) b.beam(atY(u,-r*.8,.068),atY(u,r*.8,.068),.154,tarWood)
+  const bays=Math.ceil(crossing/.34)
+  const rails=[-.327,-.226,.226,.327].map(f=>wide*f)
+  const edges=[-r,...rails,r]
+  for(let j=0;j<bays;j++){
+    const a=j*crossing/bays,d=(j+.982)*crossing/bays
+    const timber=shade(0x77614c,.9+.037*((j*7)%6))
+    for(let k=1;k<edges.length;k++){
+      const z0=edges[k-1]+(k===1?0:.082),z1=edges[k]-(k===edges.length-1?0:.082)
+      const plank=(x:number,z:number)=>atY(x,z,.195)
+      b.face([plank(a,z0),plank(a,z1),plank(d,z1),plank(d,z0)],timber)
+      for(const u of [a,d])b.face([plank(u,z0),plank(u,z1),atY(u,z1),atY(u,z0)],tarWood)
+    }
+    for(const side of [-1,1]){
+      const toe=(u:number)=>point(at(u,side*(r+2.1)),terrainHeight(...at(u,side*(r+2.1)))+.036)
+      const edge=(u:number)=>atY(u,side*r,.195)
+      const end=(j+1)*crossing/bays
+      b.face([edge(a),toe(a),toe(end),edge(end)],[slate,ash,ash,slate])
+      if(!j||j===bays-1){
+        const u=j===0?0:end, p=toe(u)
+        b.face([edge(u),p,[p[0],p[1]-.5,p[2]],atY(u,side*r,-.7)],slate)
+      }
+    }
+  }
   for(let j=0;j<6;j++){
     const u=crest-1.872+j*.936
     const y=3.884
