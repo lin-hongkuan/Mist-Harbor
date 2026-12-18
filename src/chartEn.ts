@@ -88,7 +88,8 @@ export function chartEn(id:'island'|'town'):string {
     [-314,-115,'North Shipyard'],[-203,-156,'Salt Pans'],[-81,-112,'Old Powerhouse'],
     [-455,1,'Well Lane'],[-380,98,'Ferry Pier'],[-318,152,'Chapel'],[-238,161,'Clock Square'],
     [-236,78,'Fish Market'],[-133,119,'School'],[-55,-26,'Pump House'],[-49,53,'Radio Station'],
-    [61,59,'East Cape Hospital'],[16,25,'High Walk',29],[-364,197,'Water Tower']
+    [61,59,'East Cape Hospital'],[16,25,'High Walk',29],[-364,197,'Water Tower'],
+    [-19,-53,'North Flood Gate',28]
   ]:[
     [-966,-193,'West Light'],[-673,-278,'Wind Ridge'],[-661,164,'West Slope Village'],
     [-716,58,'West Terraces',33],[-601,367,'Lookout',32],[-321,-109,'North Shipyard'],
@@ -96,6 +97,10 @@ export function chartEn(id:'island'|'town'):string {
     [-39,-20,'Twin Locks',32],[58,65,'East Cape Hospital',32],[111,-143,'Signal Station',31]
   ]
   for(const [a,b,label,size] of labels)text(x(a),y(b),label,size??36,ink,paper)
+  if(town)for(const [at,num,color] of [[0,'1','#a34b32'],[34,'2','#236660']] as const){
+    svg+='<circle cx="'+x(at)+'" cy="'+y(0)+'" r="22" fill="'+color+'" stroke="'+paper+'" stroke-width="3"/>'
+    text(x(at),y(0)+10,num,32,paper)
+  }
   text(x(-237),y(2),'Inner Harbor',town?48:33,paper,'#164552')
   text(x(town?104:155),y(-10),'Outer Bay',town?44:35,paper,'#164552')
   if(!town)text(1500,1365,'Tidewatch Strait',42,paper,'#164552')

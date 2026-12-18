@@ -4,11 +4,11 @@ import { place } from './places.ts'
 import type { Replay,ReplayEvent } from './replayTypes.ts'
 const names:Record<string,string>=en?{
   ...cast,
-  hospital_dock_signal:'Hospital Pontoon',west_gate:'West Gate',east_gate:'East Gate',
+  hospital_dock_signal:'Hospital Pontoon',west_gate:'Inner Harbor Gate',east_gate:'Outer Bay Gate',flood_gate:'North Flood Gate',
   west_pump:'West Pump',east_pump:'East Pump',medicine_box:'Medicine Chest',evac_boat:'Evacuation Boat',
 }:{
   ...cast,
-  hospital_dock_signal:'医院浮码头',west_gate:'西闸',east_gate:'东闸',
+  hospital_dock_signal:'医院浮码头',west_gate:'内港闸',east_gate:'外湾闸',flood_gate:'北渠防洪闸',
   west_pump:'西泵',east_pump:'东泵',medicine_box:'药箱',evac_boat:'避难艇',
 }
 const verbs:Record<string,string>=en?{
@@ -43,7 +43,11 @@ export function describe(e:ReplayEvent,film:Replay) {
   const subject=e.actor ? (names[e.actor]??e.actor)+' · ':''
   const to=film.cells[e.movements[0]?.to_cell]?.name
   let verb=verbs[e.action]??e.action
-  if (to) verb=(e.movements[0]?.mode==='water'?(en?'Sail to ':'驶向'):(en?'Walk to ':'走向'))+place(to)
+  if(e.action==='lower_water'&&e.inputs.level===1)verb=en?'Pump down to harbor level':'双泵降至内港水位'
+  if(e.action==='lower_water'&&e.inputs.level===0)verb=en?'Drain to bay level':'泄水至外湾水位'
+  if(e.action==='navigate_boat'&&e.movements[0]?.to_cell==='chamber')verb=en?'Enter through the Inner Harbor Gate':'驶过内港闸进入闸室'
+  else if(e.action==='navigate_boat'&&e.movements[0]?.from_cell==='chamber')verb=en?'Exit through the Outer Bay Gate':'驶过外湾闸进入外湾'
+  else if (to) verb=(e.movements[0]?.mode==='water'?(en?'Sail to ':'驶向'):(en?'Walk to ':'走向'))+place(to)
   else if (e.action.endsWith('strainer')) verb=en?
     (e.action==='clean_strainer'?'Clean ':'Inspect ')+(names[target]??'pump')+' strainer':
     (e.action==='clean_strainer'?'清理':'检查')+(names[target]??'')+'滤网'

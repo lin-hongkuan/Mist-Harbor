@@ -70,6 +70,7 @@ export interface Snapshot {
 }
 
 export interface Frame extends Snapshot {
+  chamberLevel?: number
   time: number
   chapterIndex: number
   eventIndex: number

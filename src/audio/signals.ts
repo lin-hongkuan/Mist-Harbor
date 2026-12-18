@@ -29,7 +29,7 @@ function soundsFor(record: ReplayEvent): Signal[] {
     if (before === after) continue
     if (target === 'radio' && path === 'state.navigation' && after === 'closed') {
       add('bell', 'bell', time)
-    } else if ((target === 'west_gate' || target === 'east_gate') && path === 'state.open') {
+    } else if ((target === 'west_gate' || target === 'east_gate' || target === 'flood_gate') && path === 'state.open') {
       add(target, after ? 'gateTravel' : 'gateSeal', time)
     } else if (target === 'evac_boat' && path === 'state.gangway') {
       add(target, after ? 'dropPlank' : 'windChain', time)

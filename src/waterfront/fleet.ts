@@ -2,7 +2,7 @@ import type { Scene } from 'three'
 import { Batch, shade } from '../paint.ts'
 import { site } from '../site.ts'
 import { bin, creel } from '../life/goods.ts'
-import type { XYZ } from '../atlas.ts'
+import { innerLevel, type XYZ } from '../atlas.ts'
 import { tieToShore, type Landing } from './harbour.ts'
 
 type Boat = typeof site.boats[number]
@@ -377,7 +377,9 @@ export function fleet(scene:Scene,landings:Landing[]) {
     groups.set(key,b)
     const g=halfHull(boat)
     const paint=tints[(i*7+Math.floor(i/3))%tints.length]
-    b.at(x,0,z,-yaw,()=>{
+    // All the survey craft are inside the west gate. Hull moulds and
+    // pick-up buoys use the local waterline, quay posts use world heights.
+    b.at(x,innerLevel,z,-yaw,()=>{
       clinker(b,g,paint,i%2?0xbba98a:0x95734f)
       if (g.open) dory(b,g,paint,i)
       else if (g.sailing) sloop(b,g,i)
@@ -386,7 +388,7 @@ export function fleet(scene:Scene,landings:Landing[]) {
       if(!g.open) fenders(b,g)
       for(const end of [-1,1]){
         const mooring=tieToShore(boat,end,landings)
-        if (mooring) lineToPost(b,g,mooring.x,mooring.z,mooring.y,end)
+        if (mooring) lineToPost(b,g,mooring.x,mooring.z,mooring.y-innerLevel,end)
         else if (end===1) {
           // A skiff out in the basin rides to its own unlit cork pick-up.
           const u=g.L*.727

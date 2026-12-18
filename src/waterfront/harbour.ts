@@ -6,7 +6,7 @@ import { landHeight } from '../terrain/height.ts'
 import { terrainHeight } from '../terrain.ts'
 import { fishCatch, shipyard } from './yard.ts'
 import { berth } from './berths.ts'
-import type { XZ, XYZ } from '../atlas.ts'
+import { innerLevel, type XZ, type XYZ } from '../atlas.ts'
 
 const wet=0x323133, pine=0x624737, teak=0x805f47, iron=0x4b4a4a, slate=0x58574e
 const ochre=0x8a6445, ash=0x928170, blue=0x394645, line=0x493b33
@@ -92,7 +92,9 @@ function dockLight(b:Batch,at:XZ,y:number,tall:number) {
 function finger(b:Batch,s:Strip,posts:Landing[],serial:number) {
   const {p,wide,len,at}=s
   const r=wide*.5, run=Math.min(len*.341,7.06)
-  const level=1.349+Math.min(.552,(wide-2.15)*.23)
+  // The landward lip stays with the road. Keep the original freeboard at
+  // the unloading end so hulls bear against the suspended rubber fenders.
+  const level=innerLevel+1.349+Math.min(.552,(wide-2.15)*.23)
   const distance=bankDistance(...p)
   const start=Math.min(-.16,-distance-.43)
   const lip=Math.max(.359,3.41-distance)
@@ -127,10 +129,10 @@ function finger(b:Batch,s:Strip,posts:Landing[],serial:number) {
     for(const side of [-1,1]) {
       const w=(r-.167)*side,centre=at(u,w)
       const tip=height(u)+(b.rng()<.337 ? .783 : .162)
-      b.tube(point(centre,-2.848),point(centre,.243),.191,0x302e29,.167,6)
-      b.tube(point(centre,.206),point(centre,tip),.16,pine,.127,6)
+      b.tube(point(centre,-2.848),point(centre,innerLevel+.243),.191,0x302e29,.167,6)
+      b.tube(point(centre,innerLevel+.206),point(centre,tip),.16,pine,.127,6)
       b.tube(point(centre,tip-.102),point(centre,tip-.033),.138,iron,.134,6)
-      if(j&&j%2===side*.5+.5) b.beam(point(at(prior,w),-.126),peg(u,w,-.331),.127,tarWood)
+      if(j&&j%2===side*.5+.5) b.beam(point(at(prior,w),innerLevel-.126),peg(u,w,-.331),.127,tarWood)
       if(u>=lip+run+.54) {
         const [x,z]=at(u-.406,w)
         post(b,posts,x,height(u-.406),z,false)
@@ -164,16 +166,16 @@ function saltFace(b:Batch,width:number) {
   const panels=Math.ceil(width/3.12), step=width/panels
   for(let i=0;i<panels;i++) {
     const a=i*step, d=(i+1)*step
-    const h=.44+.167*b.rng()
+    const h=innerLevel+.44+.167*b.rng()
     const z=-.015-.037*b.rng()
-    const middle=1.231+.263*b.rng(), top=2.847
+    const middle=mix(h,2.847,.36+.17*b.rng()), top=2.847
     const colour=shade(0x696057,.844+.166*b.rng())
     b.face([[a,h,z],[d-.009,h,z],[d-.009,middle,z],[a,middle,z]],
       [0x3a3d36,0x424339,0x554e48,shade(colour,.879)])
     b.face([[a,middle+.019,z],[d-.009,middle+.019,z],[d-.009,top,z],[a,top,z]],
       [0x4f4d48,0x554f4a,colour,shade(colour,1.11)])
     const grey=shade(0x565348,.86+b.rng()*.176)
-    b.face([[a,.243,z],[d,.24,z],[d,h+.13,z-.009],[a,h-.052,z-.009]],
+    b.face([[a,innerLevel+.243,z],[d,innerLevel+.24,z],[d,h+.13,z-.009],[a,h-.052,z-.009]],
       [0x32332d,0x373a2e,grey,0x464737])
     for(let j=0;j<6;j++) {
       const u=a+b.rng()*step*.93, r=.02+.057*b.rng()
@@ -211,7 +213,7 @@ function workingFace(region:(p:XZ)=>Batch,poly:XZ[],posts:Landing[],fingers:Stri
       b.face([edge(u,coping),edge(v,coping),edge(v,coping-.313),edge(u,coping-.313)],
         [c,c,0x685c50,0x726456])
     }
-    for(const [y0,y1,c0,c1] of [[-1.766,.388,0x181e20,0x424137],[.388,2.917,0x424442,0x6d6359]]) {
+    for(const [y0,y1,c0,c1] of [[-1.766,innerLevel+.388,0x181e20,0x424137],[innerLevel+.388,2.917,0x424442,0x6d6359]]) {
       const panels=Math.ceil(len/3.622)
       for(let j=0;j<panels;j++){
         const u=j/panels,v=(j+1)/panels
@@ -225,7 +227,7 @@ function workingFace(region:(p:XZ)=>Batch,poly:XZ[],posts:Landing[],fingers:Stri
       if(fingers.some(s=>dist([base[0],base[2]],s.p)<s.wide*.5+1.9)) continue
       b.at(base[0],0,base[2],yaw,()=>{
         b.box(0,1.266,-.081,.246,3.563,.217,pine)
-        for(const h of [.614,2.673]) b.box(0,h,-.087,.268,.106,.235,iron)
+        for(const h of [innerLevel+.614,2.673]) b.box(0,h,-.087,.268,.106,.235,iron)
         b.face([[-.074,1.18,-.197],[-.058,.944,-.197],[-.019,2.671,-.197]],0x93644a)
       })
       const stake=course(u,.177)

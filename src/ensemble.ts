@@ -5,6 +5,8 @@ import { anchor, deck, roles, type Role, type Staging, type Devices } from './bl
 import { mounts } from './atlas.ts'
 import type { Frame } from './replayTypes.ts'
 import { lockLift, swellAt } from './weather/current.ts'
+import { lockLevel } from './lockLevel.ts'
+import { Batch } from './paint.ts'
 
 function facing(id:Role,cell:string) {
   switch (cell) {
@@ -23,6 +25,11 @@ export function ensemble(scene:Scene,models: Models) {
   const {boat,partOfBoat}=models
   const ramp=partOfBoat('Gangway'), helm=partOfBoat('Helm')
   const east=partOfBoat('LeverEast'), west=partOfBoat('LeverWest')
+  const switchgear=new Batch()
+  switchgear.tube([.09,1.88,-.605],[.09,1.907,-.605],.081,0xc79e52,.078,12)
+  switchgear.tube([.09,1.907,-.605],[.09,1.954,-.605],.054,0xb03720,.063,12)
+  const emergency=switchgear.mesh('North flood gate · emergency switch')
+  boat.add(emergency)
   const {box,seal,receipt}=medicineCase()
   const cast=roles.map((id,i)=>{
     const person=models.actor(id)
@@ -40,11 +47,12 @@ export function ensemble(scene:Scene,models: Models) {
   scene.add(boat,box)
   function update(frame:Frame,stage:Staging,settings:Devices) {
     const {items,time,movements}=frame
+    emergency.visible=!!items.flood_gate
     const pose=stage.boat(frame)
     const {x,z}=pose.position
-    const water=Number(items.lock_water?.state.water_level ?? 0)
+    const water=lockLevel(frame)
     const free=(items.evac_boat.state.moored ? 0:1)*(1-settings.gangway)
-    const level=lockLift(x,z,water,settings.east)
+    const level=lockLift(x,z,water,settings.east,!items.flood_gate)
     const lift=swellAt(x,z,time)
     const roll=(swellAt(x,z+1.74,time)-swellAt(x,z-1.74,time))/3.48
     const pitch=(swellAt(x+3.75,z,time)-swellAt(x-3.75,z,time))/7.5

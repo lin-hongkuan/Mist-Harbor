@@ -1,6 +1,7 @@
 import { cells, plans, type XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
 import { footpaths } from '../walk.ts'
+import { ground } from '../terrain/height.ts'
 import { clinicFooting } from './works.ts'
 
 // Local coordinates start at the gangway, X along the landing face, Z inland.
@@ -63,7 +64,10 @@ function plankFloor(b: Batch, id: Stage) {
 function pile(b: Batch,x:number,z:number,top:number) {
   const r=.143+.052*b.rng()
   const x1=x+.042*(b.rng()-.5)
-  b.tube([x1,-2.94,z],[x,-.85,z],r+.041,0x292b29,r+.015,7)
+  // The fixed inland quay sits above the outer pontoon. Drive each pile
+  // into the bed below it while keeping the same freeboard above water.
+  const bed=ground(stages.wharf.x+x1,stages.wharf.z+z)-cells.wharf[1]
+  b.tube([x1,Math.min(-2.94,bed-.38),z],[x,-.85,z],r+.041,0x292b29,r+.015,7)
   b.tube([x,-.85,z],[x,top,z],r+.019,oak,r,7)
   b.tube([x,top-.059,z],[x,top+.006,z],r+.01,0x685443,r+.01,7)
   b.tube([x,top-.163,z],[x,top-.119,z],r+.019,iron,r+.019,7)

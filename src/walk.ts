@@ -8,10 +8,11 @@ function link(id: string, a: string, b: string, ...bends: XYZ[]) {
   return [cells[a], ...bends, cells[b]]
 }
 
-const pier: XYZ = [-53.8,1.2,16.05]
+const quay = cells.wharf[1]
+const pier: XYZ = [-53.8,quay,16.05]
 const steps: XYZ = [-57.1,2.54,15.49]
-const landing: XYZ = [-50.52,1.2,15.99]
-const rear: XYZ = [-48,1.2,23.755]
+const landing: XYZ = [-50.52,quay,15.99]
+const rear: XYZ = [-48,quay,23.755]
 const apron: XYZ = [66.8,3.6,25.15]
 const ramp: XYZ = [72.3,1.2,25.15]
 const eastExit: XYZ = [-43.8,3.2,-18]
@@ -27,15 +28,15 @@ const forecourt: XYZ = [-61.8,3.05,15.73]
  * Common landings are the same point, even where two lanes share a flight. */
 export const footpaths: Record<string, XYZ[]> = {
   c01: link('c01','control','wharf',[-61.8,3.05,17.4],forecourt,
-    steps,pier,landing,[-47.91,1.2,15.45]),
-  c02: link('c02','wharf','west_pump_room',[-47.91,1.2,15.45],landing,pier,steps,forecourt,
+    steps,pier,landing,[-47.91,quay,15.45]),
+  c02: link('c02','wharf','west_pump_room',[-47.91,quay,15.45],landing,pier,steps,forecourt,
     [-62.73,3.05,15.93],[-65.34,4.4,16.39],[-66.8,4.4,16.39],bridge.south,bridge.north,
     [-66.8,4.4,-7.87],[-66.8,3.2,-10.62],[-65.31,3.2,-11.48],[-61,3.2,-11.48]),
   c03: link('c03','west_pump_room','pump_control'),
   c04: link('c04','pump_control','east_pump_room'),
-  c10: link('c10','wharf','shelter',[-45.85,1.2,17.085]),
-  c11: link('c11','shelter','coast_path',[-41.25,1.2,20.4],[-40.47,1.2,20.4],
-    [-38.22,2.32,21.31],[-37.65,2.32,21.54]),
+  c10: link('c10','wharf','shelter',[-45.85,quay,17.085]),
+  c11: link('c11','shelter','coast_path',[-41.25,quay,20.4],[-40.47,quay,20.4],
+    [-38.22,2.87,21.31],[-37.65,2.87,21.54]),
   c12: link('c12','coast_path','coast_mid',[-32.02,3.87,21.91],
     [-29.92,4.34,21.06],[-26.73,4.66,20.98],[-23.67,5.09,21.34],[-20.42,5.99,20.67]),
   c19: link('c19','coast_mid','cliff_path',[-12.08,7.44,16.61],
@@ -56,12 +57,12 @@ export const footpaths: Record<string, XYZ[]> = {
   c25: link('c25','pharmacy_entry','pharmacy_storage'),
   c26: link('c26','control','dispatch_yard',[-60.2,3.05,20.3],[-60.2,3.05,24.41],
     [-60.5,3.05,25.8],[-59.68,3.05,26.92]),
-  c27: link('c27','dispatch_yard','shelter',[-55.37,2.65,26.73],[-50.3,1.38,24.8],
-    [-48,1.2,24.56],rear,[-48,1.2,20.4]),
+  c27: link('c27','dispatch_yard','shelter',[-55.37,2.65,26.73],[-50.3,quay+.13,24.8],
+    [-48,quay,24.56],rear,[-48,quay,20.4]),
   c28: link('c28','dispatch_yard','shelter_rear',[-53.16,2.78,28.76]),
   c29: link('c29','shelter_rear','dry_store',[-46.06,3.42,30.59],[-43.31,4.49,33.62]),
-  c31: link('c31','shelter','dry_store',[-48,1.2,20.4],rear,[-48,1.2,24.56],
-    [-46.24,1.92,26.11],[-43.5,3.43,28.24],[-41.9,4.42,31.88]),
+  c31: link('c31','shelter','dry_store',[-48,quay,20.4],rear,[-48,quay,24.56],
+    [-46.24,2.69,26.11],[-43.5,3.43,28.24],[-41.9,4.42,31.88]),
   c32: link('c32','dry_store','supply_court',[-38.45,4.6,34.41],[-34.6,5.04,32.72]),
   c33: link('c33','coast_path','supply_court',[-33.12,4.17,25.47],[-32.9,4.93,28.6]),
   c34: link('c34','supply_court','side_shelter',[-27.23,6.11,31.94],

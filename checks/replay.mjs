@@ -4,6 +4,7 @@ import { parseReplay } from '../src/replay.ts'
 import { sampleBundle } from '../tools/sample.mjs'
 import { cast,guest,neighbours } from '../src/cast.ts'
 import { readingBlocks } from '../src/words.ts'
+import { lockLevel } from '../src/lockLevel.ts'
 
 const path = new URL('../fixtures/mist-harbor.json', import.meta.url)
 const archive = JSON.parse(readFileSync(path, 'utf8'))
@@ -29,7 +30,7 @@ const stamps = new Set([0, 10, trace.final.now])
 // The independent witnesses are the saved snapshots, never patches from
 // the importer. Inspect both sides of each action using its record position.
 function compareWitnesses(replay) {
-  assert.equal(replay.events.length, 69)
+  assert.equal(replay.events.length, 71)
   assert.equal(Object.keys(replay.cells).length, 64)
   assert.equal(Object.keys(replay.edges).length, 55)
   assert.equal(replay.duration, trace.final.now)
@@ -63,7 +64,7 @@ compareWitnesses(shipped)
 for (const key of ['cells', 'edges', 'chapters', 'events']) assert.deepEqual(shipped[key], film[key])
 assert.deepEqual(shipped.chapters.map(c => c.title), rounds.map(r => r.title))
 assert.deepEqual(shipped.chapters.map(c => c.paragraphs), rounds.map(r => r.paragraphs))
-assert.deepEqual(shipped.chapters.map(c => c.firstEvent), [0, 13, 30, 43])
+assert.deepEqual(shipped.chapters.map(c => c.firstEvent), [0, 12, 29, 45])
 for (const [i, id] of [[1, 'cargo_hoist'], [3, 'inlet_guard']]) {
   const c = shipped.chapters[i]
   assert.equal(shipped.sample(c.start, c.firstEvent - 1).items[id], undefined)
@@ -73,21 +74,73 @@ const turn = shipped.chapters[2]
 assert.equal(shipped.sample(turn.start, turn.firstEvent - 1).items.medicine_box.holder.id, 'medic')
 assert.equal(shipped.sample(turn.start, turn.firstEvent).items.medicine_box.holder.id, 'evac_boat')
 const ten = shipped.sample(10)
-const [trip] = ten.movements
 assert.equal(ten.items.medic.holder.id, 'wharf')
-assert.equal(ten.items.east_gate.state.open, true)
-assert.equal(ten.items.west_gate.state.open, false)
-assert.deepEqual(trip.path, ['c05', 'c06', 'c21', 'c07', 'c08'])
-assert.equal(trip.path[trip.segmentIndex], 'c21')
-for (const id of ['medicine_box', 'child', 'father', 'skipper', 'boatswain']) {
-  assert.equal(ten.items[id].holder.id, trip.target_id)
-  assert.ok(trip.transit.includes(id))
+const opening=shipped.sample(0,-1).items
+assert.equal(opening.flood_gate.state.open,true)
+assert.equal(opening.west_gate.state.open,false)
+assert.equal(opening.east_gate.state.open,false)
+assert.equal(opening.lock_water.state.water_level,2)
+// Check the actual prerequisites before each command, including writes at
+// the same timestamp. A final snapshot cannot establish the interlock.
+for(const event of shipped.events){
+  const before=shipped.sample(event.start,event.index-1).items
+  if(event.action==='open_gate'){
+    const inner=event.inputs.gate==='west_gate'
+    assert.equal(event.inputs.gate,inner?'west_gate':'east_gate')
+    assert.equal(before[inner?'east_gate':'west_gate'].state.open,false)
+    assert.equal(before.flood_gate.state.open,false)
+    assert.equal(before.west_pump.state.running,false)
+    assert.equal(before.east_pump.state.running,false)
+    assert.equal(before.lock_water.state.water_level,before.lock_water.properties[inner?'inner_level':'outer_level'])
+    if(!inner)assert.equal(before.lock_water.state.equalized,true)
+  }
+  for(const trip of event.movements){
+    for(const edge of trip.path){
+      const gate=world.navigation.gate_edges[edge]?.gate
+      if(!gate)continue
+      assert.equal(before[gate].state.open,true)
+      const command=shipped.events.findLast(e=>e.index<event.index&&e.action==='open_gate'&&e.inputs.gate===gate)
+      assert.ok(command && event.start-command.start>=.75-1e-8)
+    }
+  }
 }
-const closure = shipped.events.find(e => e.action === 'close_gate' && e.start === trip.end)
-const justArrived = shipped.sample(closure.start, closure.index - 1)
-assert.equal(justArrived.items.evac_boat.holder.id, 'outer_bay')
-assert.equal(justArrived.items.east_gate.state.open, true)
-assert.equal(shipped.sample(closure.start, closure.index).items.east_gate.state.open, false)
+function passage(time,gate,route,arrival,level) {
+  const crossing=shipped.sample(time)
+  const [trip]=crossing.movements
+  assert.equal(trip.target_id,'evac_boat')
+  assert.deepEqual(trip.path,route)
+  assert.equal(trip.path[trip.segmentIndex],route.at(-1))
+  assert.equal(crossing.items.flood_gate.state.open,false)
+  assert.equal(crossing.items.west_gate.state.open,gate==='west_gate')
+  assert.equal(crossing.items.east_gate.state.open,gate==='east_gate')
+  assert.equal(lockLevel(crossing),level)
+  assert.equal(crossing.items.medic.holder.id,'wharf')
+  for (const id of ['medicine_box','child','father','skipper','boatswain']) {
+    assert.equal(crossing.items[id].holder.id,trip.target_id)
+    assert.ok(trip.transit.includes(id))
+  }
+  const closure=shipped.events.find(e=>e.action==='close_gate' && e.inputs.gate===gate)
+  assert.equal(closure.start,trip.end)
+  const arrived=shipped.sample(closure.start,closure.index-1)
+  assert.equal(arrived.items.evac_boat.holder.id,arrival)
+  assert.equal(arrived.items[gate].state.open,true)
+  assert.equal(shipped.sample(closure.start,closure.index).items[gate].state.open,false)
+  return trip
+}
+const trip=passage(12,'west_gate',['c05','c06','c21'],'chamber',1)
+const exit=passage(18.1,'east_gate',['c07','c08'],'outer_bay',0)
+const lowering=shipped.events.filter(e=>e.action==='lower_water')
+assert.equal(lowering.length,2)
+assert.ok(lowering[0].end<trip.start && trip.end<lowering[1].start && lowering[1].end<exit.start)
+for(const [i,e] of lowering.entries()){
+  assert.ok(e.end>e.start)
+  const mid=shipped.sample((e.start+e.end)/2)
+  assert.equal(mid.items.evac_boat.holder.id,i?'chamber':'wharf')
+  for(const gate of ['west_gate','east_gate','flood_gate'])assert.equal(mid.items[gate].state.open,false)
+  assert.equal(mid.items.lock_water.state.water_level,2-i)
+  assert.ok(Math.abs(lockLevel(mid)-(1.5-i))<1e-6)
+  assert.equal(shipped.sample(e.end).items.lock_water.state.water_level,1-i)
+}
 const box = shipped.sample(shipped.duration).items.medicine_box
 assert.equal(box.holder.id, 'hospital_cabinet')
 assert.equal(box.state.accepted, true)
@@ -158,10 +211,10 @@ const overlap = structuredClone(publicLog)
 overlap.checkpoints = []
 overlap.final = structuredClone(overlap.initial)
 overlap.final.now = 5
-overlap.final.items.east_gate.state.open = false
+overlap.final.items.flood_gate.state.open = false
 overlap.final.items.radio.state.navigation = 'limited'
 overlap.events = [
-  ['long', 0, 5, 4, 'east_gate', 'state.open', true, false],
+  ['long', 0, 5, 4, 'flood_gate', 'state.open', true, false],
   ['Z', 1, 2, 2, 'radio', 'state.navigation', 'normal', 'closed'],
   ['A', 2, 2, 2, 'radio', 'state.navigation', 'closed', 'limited'],
 ].map(([event_id, start, end, time, target, path, before, after], sequence) => ({
@@ -171,8 +224,8 @@ overlap.events = [
 const concurrent = parseReplay(overlap)
 assert.equal(concurrent.sample(2, 1).items.radio.state.navigation, 'closed')
 assert.equal(concurrent.sample(2).items.radio.state.navigation, 'limited')
-assert.equal(concurrent.sample(3.99).items.east_gate.state.open, true)
-assert.equal(concurrent.sample(4).items.east_gate.state.open, false)
+assert.equal(concurrent.sample(3.99).items.flood_gate.state.open, true)
+assert.equal(concurrent.sample(4).items.flood_gate.state.open, false)
 assert.equal(concurrent.sample(5, 0).items.radio.state.navigation, 'normal')
 
 function refused(message, fault) {
@@ -192,4 +245,4 @@ refused(/路径断开/, f => { f.events[trip.eventIndex].movements[0].path[0] = 
 refused(/循环/, f => { f.initial.items.father.holder = { kind: 'item', id: 'father' } })
 refused(/终态/, f => { f.checkpoints.length = 0 })
 refused(/终态/, f => { f.final.items.medicine_box.state.accepted = false })
-console.log(`雾港 69 条事件与逐条快照一致。内置文件 ${Buffer.byteLength(payload)} 字节，正向、逆向、跳读各核对 ${forward.length} 个时刻。公开投影与异常诊断通过。`)
+console.log(`雾港 ${film.events.length} 条事件与逐条快照一致。内置文件 ${Buffer.byteLength(payload)} 字节，正向、逆向、跳读各核对 ${forward.length} 个时刻。公开投影与异常诊断通过。`)

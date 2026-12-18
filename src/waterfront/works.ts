@@ -25,8 +25,8 @@ function scupper(b: Batch, x: number, y: number, r: number) {
   }
 }
 
-/** An enamel gauge in a recess. The broad lime band is the quay datum (1 m);
- * only the sliding shoe changes height. Zero is the sea datum on both staffs. */
+/** All three staffs share the same sea datum and 1 m harbor stripe.
+ * The sliding shoe in the chamber follows the changing water level. */
 function staff(b: Batch) {
   b.box(0,1.741,.06,.766,4.01,.149,0x26272b)
   b.box(0,1.726,.161,.604,3.886,.051,0x343e3d)
@@ -144,7 +144,7 @@ function intake(b: Batch, x: number, throat: number, lip: number) {
 function pumpBank(b: Batch) {
   const west=mounts.west_pump[0]-1.35, east=mounts.east_pump[0]-1.35
   const intakes=[{feed:west,throat:-53.35},{feed:east,throat:east}]
-  const startX=-54.64,endX=mounts.west_gate[0]-6
+  const startX=-54.64,endX=mounts.flood_gate[0]-6
   for (let i=0;i<coast.length;i++) {
     const p=coast[i], q=coast[(i+1)%coast.length]
     if (q[0]<=p[0] || p[1]>0 || q[1]>0 || p[1]<-10 || q[1]<-10) continue
@@ -162,7 +162,7 @@ function pumpBank(b: Batch) {
     parapet(b,-3.91,1.05,3.2,-.533)
     parapet(b,1.887,4.15,3.2,-.533)
   })
-  // The west gate cuts across the incoming water. Keep the cut free of
+  // The flood gate cuts across the incoming water. Keep the cut free of
   // artificial arches and of the sea-lock sill.
   for (const [x,dir] of [[-32,-1],[-20,1]]) {
     const near: XZ=[x,-7.8], far: XZ=[x,-18.5]
@@ -181,9 +181,9 @@ function pumpBank(b: Batch) {
     b.beam([x+dir,4.14,-16.91],[x+dir,5.13,-15.082],.039,iron)
     for (const z of [-16.861,-15.081]) b.box(x+dir,z<-16?3.722:4.649,z,.049,.963,.049,iron)
   }
-  const start=coast.findIndex(([x,z])=>x===-20&&z===-7.8)
+  const start=rim.findIndex(([x,z])=>x===-20&&z===-7.8)
   for (let i=start; i<start+3; ++i) {
-    const p=coast[i], q=coast[i+1]
+    const p=rim[i], q=rim[i+1]
     embankment(b,p,q,landHeight(...p)+.08,landHeight(...q)+.08)
   }
 }
@@ -196,9 +196,11 @@ export function works() {
 
 export function lockWalls() {
   const b=new Batch(123)
-  embankment(b,[1.5,-7.8],[31,-7.8],4.2)
-  embankment(b,[31,7.8],[1.5,7.8],4.2)
-  embankment(b,[1.5,7.8],[-5.8,8.8],4.2)
+  // Each casting includes three metres of return wall on either side.
+  // Keep the coping and access rails clear of the counterweight wells.
+  embankment(b,[3,-7.8],[31,-7.8],4.2)
+  embankment(b,[31,7.8],[3,7.8],4.2)
+  embankment(b,[-3,7.8],[-5.8,8.8],4.2)
   // The paired outer stones die into the headlands, beyond the moving gate.
   embankment(b,[37,-7.8],[42,-8.9],4.2,landHeight(42,-8.9)+.068)
   embankment(b,[41.3,10.1],[37,7.8],landHeight(41.3,10.1)+.068,4.2)
@@ -206,19 +208,23 @@ export function lockWalls() {
     scupper(b,14.24,1.11,.76)
     scupper(b,16.31,1.11,.76)
     access(b,6.76,4.2)
-    for (const x of [2.2,13,17.59,26.89]) abutment(b,x,4.2)
-    parapet(b,1.71,6.28,4.2,-.634)
+    for (const x of [3.78,13,17.59,26.89]) abutment(b,x,4.2)
+    parapet(b,3.19,6.28,4.2,-.634)
     parapet(b,7.22,17.81,4.2,-.634)
     parapet(b,22.36,30.60,4.2,-.634)
   })
   b.at(0,0,7.8,Math.PI,()=>{
-    for (const x of [-29.14,-22,-9.6,-3]) abutment(b,x,4.2)
+    for (const x of [-29.14,-22,-9.6,-3.78]) abutment(b,x,4.2)
     access(b,-20.1,4.2)
     scupper(b,-6.06,.89,.482)
     parapet(b,-30.31,-20.57,4.2,-.546)
-    parapet(b,-19.68,-3.63,4.2,-.546)
+    parapet(b,-19.68,-3.19,4.2,-.546)
   })
   b.at(mounts.gauge[0],0,mounts.gauge[2],0,()=>staff(b))
+  b.at(-8.65,0,-6.40,Math.atan2(.7,7.1),()=>{
+    staff(b)
+    b.at(0,1,0,0,()=>shoe(b))
+  })
   b.at(38.64,0,-7.977,.216,()=>{ staff(b); shoe(b) })
   return b.mesh('Stone cut · head and sea gauges')
 }

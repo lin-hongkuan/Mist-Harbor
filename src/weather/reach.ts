@@ -3,7 +3,8 @@ import {
   UniformsUtils, type IUniform,
 } from 'three'
 import { hazeGLSL } from '../paint.ts'
-import { halfJoint, sill, tideGLSL } from './current.ts'
+import { innerLevel } from '../atlas.ts'
+import { halfJoint, sill, westSill, tideGLSL } from './current.ts'
 import { fieldGLSL } from './tideMaps.ts'
 import { washes, washUniforms, seaWash } from './gouache.ts'
 
@@ -21,7 +22,7 @@ function line(stations:[number,number][]) {
 
 function sheet() {
   const xs = line([[-4400,1],[-1160,330],[-484,28],[-430,4],[-98,1.85],[-62,1.07],
-    [-24,.73],[2,.94],[22.7,.73],[sill-halfJoint,.69],[sill+halfJoint,.15],
+    [-24,.73],[westSill-halfJoint,.74],[westSill+halfJoint,.15],[2,.94],[22.7,.73],[sill-halfJoint,.69],[sill+halfJoint,.15],
     [52,.72],[88,.8],[156,1.5],[285,6],[562,33],[3200,330]])
   const zs = line([[-3400,1],[-540,330],[-131,23],[-39,1.89],[-7.82,.98],
     [7.82,.68],[18,.69],[40,.76],[96,1.43],[465,19],[3400,320]])
@@ -60,6 +61,7 @@ const vary = /* glsl */ `
   varying vec3 vWater;
   varying float vHead;
   varying vec4 vSea;
+  varying vec4 vHarbor;
   varying vec4 vLock;
   uniform float level;
   uniform float seconds;
@@ -72,14 +74,16 @@ const surface = /* glsl */ `
   ${vary}
   uniform vec2 gates;
   uniform mat4 seaView;
+  uniform mat4 harborView;
   uniform mat4 lockView;
   void main() {
     vec2 p = position.xz;
-    vHead = head(p,level,gates.x);
+    vHead = head(p,level);
     vec2 offshore = max(abs(p+vec2(136.,9.))-vec2(294.,98.),vec2(0.));
     float wave = heightAt(p,seconds)*(1.-smoothstep(0.,135.,length(offshore)));
     vWater = vec3(p.x,vHead+wave,p.y);
     vSea = seaView * vec4(p.x,0.,p.y,1.);
+    vHarbor = harborView * vec4(p.x,${innerLevel.toFixed(3)},p.y,1.);
     vLock = lockView * vec4(p.x,level,p.y,1.);
     vec4 worldPosition = vec4(vWater,1.);
     vec3 transformedNormal = mat3(viewMatrix)*vec3(0.,1.,0.);
@@ -102,8 +106,10 @@ const pigment = /* glsl */ `
   uniform vec4 vessel;
   uniform float power;
   uniform sampler2D seaMap;
+  uniform sampler2D harborMap;
   uniform sampler2D lockMap;
   uniform float reflectSea;
+  uniform float reflectHarbor;
   uniform float reflectLock;
 
   vec3 paint(sampler2D image, vec4 samplePoint, vec2 drift, vec3 air) {
@@ -159,10 +165,12 @@ const pigment = /* glsl */ `
     vec2 wobble = .61*(blades.ba-.5)+.29*(swell.rb-.5)+.066*(chops.ba-.5);
     vec2 broken = size * (wobble*vec2(.044,.107) + vec2(.011,-.029)*(cut-.5));
     vec3 mirror = haze;
-    if (reflectSea>.5) mirror = paint(seaMap,vSea,broken,haze);
-    if (reflectLock>.5 && vHead>0.) {
-      vec3 upper = paint(lockMap,vLock,broken,haze);
-      mirror = mix(mirror,upper,smoothstep(.08,.91,vHead/max(level,.01)));
+    if (abs(vHead-${innerLevel.toFixed(3)})<.01) {
+      if (reflectHarbor>.5) mirror = paint(harborMap,vHarbor,broken,haze);
+    } else if (vHead>.01) {
+      if (reflectLock>.5) mirror = paint(lockMap,vLock,broken,haze);
+    } else if (reflectSea>.5) {
+      mirror = paint(seaMap,vSea,broken,haze);
     }
 
     // Pigment rather than a dielectric highlight. The darkest water runs

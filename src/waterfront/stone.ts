@@ -1,5 +1,6 @@
 import { Batch, shade } from '../paint.ts'
 import type { XZ, XYZ } from '../atlas.ts'
+import { lockLift } from '../weather/current.ts'
 
 /**
  * The masonry is a continuous battered profile. Angled cuts, silt, patches of
@@ -53,7 +54,7 @@ function stains(b: Batch, a: number, end: number, top: number, z: number) {
   }
 }
 
-function wallBody(b: Batch, len: number, h0: number, h1: number) {
+function wallBody(b: Batch, len: number, h0: number, h1: number, lowWater:number) {
   const height = (x: number) => h0 + (h1-h0)*x/len
   const panels = Math.max(1,Math.round(len / 4.86))
   const step = len/panels
@@ -69,7 +70,7 @@ function wallBody(b: Batch, len: number, h0: number, h1: number) {
     const H = height(a)-.34, K = height(d)-.34
     const base = pick(b,slate), z = .068+.043*b.rng()
     // Large sawn slabs. Salt rises irregularly around the eroded toe.
-    const bottom = .58+b.rng()*.46
+    const bottom = lowWater+.58+b.rng()*.46
     b.face([[a,-1.5,z+.097],[d,-1.5,z+.097],[d,bottom,z],[a,bottom,z]],
       [0x192426,0x23282a,0x434641,0x4a4a44])
     b.face([[a,bottom,z],[d,bottom,z],[d,K,z],[a,H,z]],
@@ -78,7 +79,7 @@ function wallBody(b: Batch, len: number, h0: number, h1: number) {
       b.face([[x,-1.5,.04],[x,-1.5,z+.097],[x,bottom,z],[x,bottom,.04]],wet)
       b.face([[x,bottom,.04],[x,bottom,z],[x,height(x)-.34,z],[x,height(x)-.34,.04]],wet)
     }
-    saltWash(b,a,d,z+.043,.29)
+    saltWash(b,a,d,z+.043,lowWater+.29)
     if (i%3 !== 2 && d-a>1.8) stains(b,a,d,Math.min(H,K),z+.006)
     // Exposed courses where a plate of render has spalled off.
     if (b.rng() < .62 && d-a>1.44) {
@@ -123,7 +124,10 @@ export function embankment(b: Batch, from: XZ, to: XZ, left: number, right = lef
   const dx=to[0]-from[0], dz=to[1]-from[1]
   const len=Math.hypot(dx,dz)
   if (len < .08) return
-  b.at(from[0],0,from[1],Math.atan2(-dz,dx),()=>wallBody(b,len,left,right))
+  // Keep permanent deposits on the masonry at the low-water mark of
+  // each pool, including the chamber after it empties towards the bay.
+  const lowWater=lockLift(from[0]+dx/2,from[1]+dz/2,0,0)
+  b.at(from[0],0,from[1],Math.atan2(-dz,dx),()=>wallBody(b,len,left,right,lowWater))
 }
 
 /** Rusted access rail with an opening where the ladder emerges. */

@@ -1,6 +1,7 @@
 import { DataTexture, DataUtils, HalfFloatType, LinearFilter, LinearMipmapLinearFilter,
   RedFormat, RepeatWrapping, RGBAFormat, RGFormat } from 'three'
 import { site } from '../site.ts'
+import { sill, westSill } from './current.ts'
 
 // Nonuniform local sections of the launch at the waterline. The ends narrow
 // quickly. A simple ellipse would put foam through the transom and fenders.
@@ -102,6 +103,7 @@ export const fieldGLSL = /* glsl */ `
   uniform sampler2D waterline;
   uniform sampler2D eddies;
   uniform vec2 gates;
+  uniform float floodOpen;
   vec2 clearances(vec2 p) {
     vec2 uv = (p-vec2(${left}.,${north}.))/vec2(${nx*pitch}.,${nz*pitch}.);
     vec2 farUV = (p-vec2(${broad.left}.,${broad.north}.))/vec2(${broad.nx*broad.pitch}.,${broad.nz*broad.pitch}.);
@@ -109,8 +111,11 @@ export const fieldGLSL = /* glsl */ `
     float limit = max(abs(uv.x-.5),abs(uv.y-.5));
     float d = mix(pair.r,texture2D(chart,farUV).r,smoothstep(.477,.5,limit));
     d = mix(d,185.,smoothstep(.47,.5,max(abs(farUV.x-.5),abs(farUV.y-.5))));
-    if (abs(p.y)<7.84) d = min(d,abs(p.x-33.8)-.14+3.*smoothstep(.37,.65,gates.x));
-    if (abs(p.x+26.)<6.) d = min(d,abs(p.y+11.8)-.14+3.*gates.y);
+    if (abs(p.y)<7.84) {
+      d = min(d,abs(p.x-(${sill.toFixed(3)}))-.14+3.*smoothstep(.37,.65,gates.x));
+      d = min(d,abs(p.x-(${westSill.toFixed(3)}))-.14+3.*smoothstep(.37,.65,gates.y));
+    }
+    if (abs(p.x+26.)<6.) d = min(d,abs(p.y+11.8)-.14+3.*smoothstep(.37,.65,floodOpen));
     return vec2(d,pair.g);
   }
   float margin(vec2 p) { return clearances(p).x; }

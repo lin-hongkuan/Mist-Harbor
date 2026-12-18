@@ -11,7 +11,7 @@ const crew:[keyof typeof cast,string,string][]=en?[
   ['medic','Medic','She checks the medical records at the shelter. Once she hands over the medicine chest, she must hurry along the high boardwalk to meet the boat.'],
   ['father','Passenger','He waits with his daughter at the old harbor. Once aboard, he turns and reaches for her hand.'],
   ['child','Passenger','She has a wristband of her own. The hospital is lost in the fog, but she keeps looking for the light on shore.'],
-  ['inlet_guard','Gatekeeper','He stays at the West Gate inlet, guarding the last barrier between the inner harbor and the sea.'],
+  ['inlet_guard','Gatekeeper','He watches the flood gate on the north channel, keeping the incoming tide out of the harbor.'],
 ]:[
   ['dispatcher','调度','守着旧盐港电台。潮尺上每一道刻痕，她都认得。'],
   ['engineer','技师','照管两座泵房和共控台，总把保养签别在袖口。'],
@@ -20,7 +20,7 @@ const crew:[keyof typeof cast,string,string][]=en?[
   ['medic','医护','在候船棚核对病历。交出药箱后，她要走高栈道赶去接船。'],
   ['father','乘客','带着女儿在旧港等船，登艇后转身去接她的手。'],
   ['child','乘客','有一条自己的腕带。雾里看不见医院，她一直在找岸上的灯。'],
-  ['inlet_guard','值守','留在西闸来水口，守着内港和外海之间的最后一道门。'],
+  ['inlet_guard','值守','守在北侧来水渠的防洪闸旁，防止涨潮的水涌入内港。'],
 ]
 type Book={rounds:{title:string,paragraphs:string[]}[]}
 

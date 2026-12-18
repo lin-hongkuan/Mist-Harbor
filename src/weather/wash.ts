@@ -23,7 +23,7 @@ const history = /* glsl */ `
     return mix(track[j],track[j+1],fract(k));
   }
   vec3 surface(vec2 p, float rise) {
-    return vec3(p.x,head(p,level,gates.x)+heightAt(p,seconds)+rise,p.y);
+    return vec3(p.x,head(p,level)+heightAt(p,seconds)+rise,p.y);
   }
 `
 

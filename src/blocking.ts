@@ -82,7 +82,13 @@ export function staging(replay:Replay) {
     const lines=m.path.map((edge,k)=>ports.get(edge+' '+m.cells[k])!)
     const lane=lines[i]
     const time=m.segmentEnds[i]-(i ? m.segmentEnds[i-1] : m.start)
-    const d=lane.length*m.segmentProgress
+    // Ease off the engine when stopping in the chamber and build speed
+    // on departure. Preserve the recorded time at each edge boundary.
+    const t=m.segmentProgress
+    const braking=m.mode==='water'&&m.to_cell==='chamber'&&i===lines.length-1
+    const starting=m.mode==='water'&&m.from_cell==='chamber'&&i===0
+    const d=lane.length*(braking?t+t*t*(1-t):starting?t*t*(2-t):t)
+    const rate=braking?1+2*t-3*t*t:starting?t*(4-3*t):1
     let travelled=d
     for (let j=0;j<i;j++) travelled+=lines[j].length
     const point=(j:number,at:number)=>{
@@ -103,7 +109,7 @@ export function staging(replay:Replay) {
     const radius=m.mode==='water' ? .84 : .29
     const delta=around(d+radius).sub(around(d-radius))
     const position=point(i,d)
-    return { position, yaw:Math.atan2(-delta.z,delta.x), speed:lane.length/Math.max(.0001,time),distance:travelled }
+    return { position, yaw:Math.atan2(-delta.z,delta.x), speed:rate*lane.length/Math.max(.0001,time),distance:travelled }
   }
   function boat(frame:Frame):Pose {
     const underway=frame.movements.find(m=>m.target_id==='evac_boat')
@@ -131,15 +137,18 @@ export function staging(replay:Replay) {
     }
     return seconds+(previous ? frame.time-clock : 0)
   }
-  const valves=replay.events.filter(e=>e.action==='lower_water' && e.status==='applied' && e.end>e.start)
+  const valves=replay.events.filter(e=>e.action==='lower_water' && e.status==='applied' && e.end>e.start &&
+    e.changes.some(c=>c.target==='lock_water' && c.path==='state.water_level' && c.after===0))
   function wheel(frame:Frame) {
     return valves.reduce((angle,e) => angle-(e.index<=frame.eventIndex ?
       ease((frame.time-e.start)/(e.end-e.start))*Math.PI*2.7 : 0),0)
   }
   function actuators(frame:Frame) {
+    const strokeTime=frame.items.flood_gate?.state ? .75 : .51
     return {
-      east:stroke(frame,'east_gate','open',.51),
-      west:stroke(frame,'west_gate','open',.51),
+      east:stroke(frame,'east_gate','open',strokeTime),
+      west:stroke(frame,'west_gate','open',strokeTime),
+      flood:stroke(frame,'flood_gate','open',strokeTime),
       gangway:stroke(frame,'evac_boat','gangway',.30),
       westTimer:runSeconds(frame,'west_pump'),eastTimer:runSeconds(frame,'east_pump'),
       handwheel:wheel(frame),

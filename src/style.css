@@ -66,6 +66,7 @@ dialog.chart{width:min(94vw,119vh);max-width:none;padding:12px 18px 16px}
 
 .mapCanvas{position:relative;margin:auto;max-width:107vh;cursor:crosshair}
 .mapCanvas img{display:block;width:100%;user-select:none}
+.gate-pin{position:absolute;transform:translate(-50%,-50%);border:1px solid #f4e6c5;border-radius:50%;width:14px;height:14px;color:white;text-align:center;font:700 10px/12px Georgia;pointer-events:none}
 .mapCanvas i{position:absolute;transform:translate(-50%,-50%);height:15px;width:15px;border:2px solid white;border-radius:50%;box-shadow:0 0 0 3px #042330cc;background:#da522e;pointer-events:none}
 
 

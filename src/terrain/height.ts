@@ -142,7 +142,7 @@ export function landHeight(x: number, z: number) {
   cut(3.12 + 1.5*grade(-21.6,-25,z)*grade(-34,-41.7,x),range(x,z,-60,-32,-26,-4),5)
   cut(3.12 + linear(-20,-5.1,x),range(x,z,-32,38,-18.5,-5.2),5.75)
   cut(4.12,range(x,z,-5.8,37.1,7.5,11.6),3.1)
-  cut(1.14,range(x,z,-53.8,-36.7,12,17.1),2.8)
+  cut(cells.wharf[1]-.06,range(x,z,-53.8,-36.7,12,17.1),2.8)
   cut(3.54,range(x,z,54.2,71.2,20.97,32.41),3.13)
   cut(5.74,range(x,z,54.59,61.35,11.78,18.96),1.92)
   let roof = Infinity

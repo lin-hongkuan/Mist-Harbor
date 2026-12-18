@@ -204,7 +204,7 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
     renderer.shadowMap.needsUpdate=previous!==frame || camera.mode==='walk' ||
       !lastEye.equals(camera.view.position)||!lastAim.equals(camera.target)
     lastEye.copy(camera.view.position);lastAim.copy(camera.target);previous=frame
-    weather.update(frame,camera.view,assets.boat,boat.speed,stage.trail(frame),gates.east,quality==='fine')
+    weather.update(frame,camera.view,assets.boat,boat.speed,stage.trail(frame),gates.east,quality==='fine',gates.west,gates.flood)
   }
   function render(frame:Frame,dt:number,individual:boolean) {
     prepare(frame,dt,individual)

@@ -11,13 +11,15 @@ const play = { playing: true, speed: .25, direction: 1, seeking: false, disconti
 const effects = (time, options, event) =>
   head.read(replay.sample(time, event), { ...play, ...options }).signals.map(s => [s.effect, s.source])
 const preview = { playing: false }
-const opening = [['bell', 'bell'], ['gateSeal', 'west_gate'], ['gateSeal', 'east_gate']]
+const opening = [['bell', 'bell'], ['gateSeal', 'flood_gate']]
 assert.deepEqual(effects(0, preview), [])
 assert.deepEqual(effects(.005), opening)
 assert.deepEqual(effects(.01), [])
-assert.deepEqual(effects(4), [['tie', 'evac_boat'], ['dropPlank', 'evac_boat'], ['transmit', 'radio']])
-assert.deepEqual(effects(8), [['windChain', 'evac_boat'], ['receive', 'radio']])
-assert.deepEqual(effects(10), [['gateTravel', 'east_gate']])
+assert.deepEqual(effects(4), [['tie', 'evac_boat']])
+assert.deepEqual(effects(6), [['dropPlank', 'evac_boat'], ['transmit', 'radio']])
+assert.deepEqual(effects(10), [['windChain', 'evac_boat'], ['receive', 'radio'], ['gateTravel', 'west_gate']])
+assert.deepEqual(effects(13), [['gateSeal', 'west_gate']])
+assert.deepEqual(effects(17), [['gateTravel', 'east_gate']])
 
 // Forward crossings sound once, including when a long render frame spans the
 // change. Reverse, drag, a chapter cut or an event step never owe us a hit.

@@ -15,6 +15,7 @@ import { translateUi } from './staticUi.ts'
 import { storyEn } from './storyEn.ts'
 import { chartEn } from './chartEn.ts'
 import { place } from './places.ts'
+import { lockLevel } from './lockLevel.ts'
 import './language.css'
 import { createWorld,type World } from './world.ts'
 import { parseReplay } from './replay.ts'
@@ -324,10 +325,16 @@ function update() {
   if(event&&!caption.hidden) {
     if(caption.dataset.event!==event.id){
       caption.dataset.event=event.id
+      caption.classList.toggle('lock-caption',['navigate_boat','lower_water','open_gate','close_gate'].includes(event.action))
       el('lt-title').textContent=describe(event,film)
       el('lt-kicker').textContent=chapterName(ch.index)+'　·　'+numberOf(event.index+1)+' / '+film.events.length
     }
-    const span=Math.max(.64,event.end-event.start)
+    if(event.action==='lower_water'){
+      const height=lockLevel(player.frame).toFixed(2)
+      const text=describe(event,film)+' · '+height+' m'
+      if(el('lt-title').textContent!==text)el('lt-title').textContent=text
+    }
+    const span=Math.max(event.inputs.gate ? .75 : .64,event.end-event.start)
     el('lt-fill').style.width=(100*Math.min(1,(time-event.start)/span))+'%'
     caption.style.opacity=String(Math.max(0,Math.min(1,(event.start+span-time)/.17)))
   }
@@ -360,12 +367,15 @@ function update() {
     b.classList.toggle('active',camera.mode==='free'&&b.title===locationLabel)
 }
 const inserts:Record<string,string>={
-  '后甲板':'load_cargo_onto_boat','东闸':'open_gate','东闸 · 合拢':'close_gate',
+  '北渠防洪闸':'close_gate','内港闸':'open_gate','内港闸 · 合拢':'close_gate',
+  '内港闸 · 越线':'navigate_boat','外湾闸 · 越线':'navigate_boat',
+  '随水下降':'lower_water','闸室水尺':'lower_water',
+  '后甲板':'load_cargo_onto_boat','外湾闸':'open_gate','外湾闸 · 合拢':'close_gate',
   '引航灯':'activate_guidance_light','医院药柜':'accept_cargo','封航钟':'announce_closure',
 }
 function screenEvent(replay:Replay,i:number,view:string) {
   const cursor=replay.events[i]
-  if(!cursor || view==='雾港 · 归航'||view==='旧盐港') return
+  if(!cursor || view==='雾港 · 归航'||view==='旧盐港'||view==='船闸全景') return
   const action=inserts[view]
   if(action){
     for(let j=i;j>=0&&replay.events[j].start===cursor.start;j--){
@@ -518,6 +528,16 @@ function showMap() {
   }
   function map(id:keyof typeof maps) {
     values=maps[id]
+    surface.querySelectorAll('.gate-pin').forEach(pin=>pin.remove())
+    if(!en && id==='town' && player.frame.items.flood_gate){
+      for(const [i,x] of [0,34].entries()){
+        const pin=element('span',String(i+1),'gate-pin')
+        pin.style.left=(values[0]+x*values[2])/24+'%'
+        pin.style.top=values[1]/16.96+'%'
+        pin.style.background=i?'#236660':'#a34b32'
+        surface.insertBefore(pin,marker)
+      }
+    }
     image.src=en?chartEn(id):document.getElementById('map-'+id)?.textContent||'./maps/'+images[id]
     Array.from(tabs.children).forEach((b,i)=>b.classList.toggle('active',i===Number(id==='town')))
     locate()

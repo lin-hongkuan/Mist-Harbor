@@ -1,6 +1,7 @@
 import { en } from './locale.ts'
 import type { Frame, Replay, Snapshot } from './replayTypes.ts'
 import { decode } from './trace/decode.ts'
+import { levelCurve } from './lockLevel.ts'
 import { addItems, checkTravel, commit, readState } from './trace/snapshot.ts'
 import { inTransit } from './trace/travel.ts'
 import { immutable, matches, verify } from './trace/fields.ts'
@@ -24,6 +25,7 @@ export function parseReplay(input: unknown): Replay {
   const initial = readState(data.initial, graph)
   const expected = readState(data.final, graph)
   const journeys = events.filter(e => e.movements.length)
+  const chamber=levelCurve(events)
   const entries: Entry[] = data.introductions.map(({ time, index, items }) => ({
     time, index, apply: s => addItems(s, graph, items),
   }))
@@ -97,7 +99,7 @@ export function parseReplay(input: unknown): Replay {
         if (position) movements.push(position)
       }
     }
-    return { time, eventIndex, chapterIndex, movements, ...stateAt(time, eventIndex) }
+    return { time, eventIndex, chapterIndex, movements, chamberLevel:chamber(time,eventIndex), ...stateAt(time, eventIndex) }
   }
   return immutable({ title, duration, chapters, events, sample, ...graph })
 }

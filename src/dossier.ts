@@ -8,13 +8,13 @@ import { chapterName,describe,numberOf } from './words.ts'
 // Keep the viewer_studio reader vocabulary, but derive everything visible
 // from this replay. New items first become selectable when introduced.
 const names = new Map(Object.entries(en?{
-  ...cast, radio:'Harbor Radio', east_gate:'East Gate', west_gate:'West Gate',
+  ...cast, radio:'Harbor Radio', east_gate:'Outer Bay Gate', west_gate:'Inner Harbor Gate', flood_gate:'North Flood Gate',
   east_pump:'East Pump', west_pump:'West Pump', medicine_box:'Medicine Chest',
   evac_boat:'Evacuation Boat', hospital_cabinet:'Hospital Medicine Cabinet',
   hospital_dock_signal:'Dock Guide Light', cargo_hoist:'Cargo Hoist', lock_water:'Lock Chamber Water',
 }:{
-  ...cast,radio:'电台',
-  east_gate:'东闸', west_gate:'西闸', east_pump:'东泵', west_pump:'西泵',
+  ...cast,radio:'电台',flood_gate:'北渠防洪闸',
+  east_gate:'外湾闸', west_gate:'内港闸', east_pump:'东泵', west_pump:'西泵',
   medicine_box:'药箱', evac_boat:'避难艇', hospital_cabinet:'医院药柜',
   hospital_dock_signal:'浮码头引航灯', cargo_hoist:'码头绳吊', lock_water:'闸室水体',
 }))
@@ -60,13 +60,17 @@ const labels = new Map(Object.entries(en?{
 
 // Keep custom role descriptions intact when a local replay supplies its own text.
 const roles:Record<string,string>={
+  '隔绝北侧来潮的独立防洪闸':'Isolates the northern tidal channel from the harbor',
+  '内港与闸室之间的入口闸门':'Entrance from the inner harbor into the lock chamber',
+  '停在内港码头的避难艇':'Evacuation boat at the inner harbor pier',
+  '防洪闸来水口值班':'On duty at the flood gate',
   '艇上船工，操纵连杆与缆绳':'Deckhand in charge of gate controls and lines',
   '沈柏川的女儿，独立乘客':'Shen Baichuan’s daughter, traveling as a separate passenger',
   '港务调度':'Harbor dispatcher',
   '闸室通外湾的门，未平衡水压不能重新开启':'Leads to the Outer Bay. Pressure must equalize before it can reopen.',
   '东泵房独立排水设备':'Independent drainage pump in the east pump house',
   '泵房技师':'Pump house engineer',
-  '位于西闸内侧泊位的同一艘避难艇':'The evacuation boat from the berth inside the West Gate',
+  '位于内港闸内侧泊位的同一艘避难艇':'The evacuation boat from the berth inside the Inner Harbor Gate',
   '沈小满的父亲，独立乘客':'Shen Xiaoman’s father, traveling as a separate passenger',
   '原有的固定收药设施':'Fixed cabinet for incoming medicine',
   '医院浮码头接船准备与引航':'Signals readiness and guides the boat to the hospital pontoon',
@@ -78,7 +82,7 @@ const roles:Record<string,string>={
   '隔开西侧来潮；避难艇泊道在其内侧':'Holds back the incoming tide west of the boat’s berth',
   '西泵房独立排水设备':'Independent drainage pump in the west pump house',
   '内港码头物品吊运':'Lifts cargo at the inner harbor dock',
-  '西闸来水口值班':'On duty at the West Gate inlet',
+  '内港闸来水口值班':'On duty at the Inner Harbor Gate inlet',
 }
 function node<K extends keyof HTMLElementTagNameMap>(tag:K, css:string, text='') {
   const el=document.createElement(tag)

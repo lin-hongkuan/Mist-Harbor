@@ -19,6 +19,7 @@ import { createBuildings } from '../src/buildings.ts'
 import { models, part } from '../src/assets.ts'
 import { ensemble } from '../src/ensemble.ts'
 import { install } from '../src/equipment.ts'
+import { lockLevel } from '../src/lockLevel.ts'
 
 const replay = parseReplay(sampleBundle())
 const stage = staging(replay)
@@ -169,8 +170,11 @@ const rig = id => part(scene,'Role_'+id).parent
 const grips = ['FingersL','FingersR'].map(name => part(rig('engineer'),name))
 const sockets = new Map(['medic','skipper'].map(id => [id,part(rig(id),'CargoSocket')]))
 const hoist = part(terrain,'cargo_hoist')
+const float = part(terrain,'Gauge · chamber float')
 const lines = ['LineAft','LineFore'].map(id => [part(terrain,'Hawser · '+id),assets.partOfBoat(id)])
-const turning = replay.events.filter(e => e.action === 'lower_water' && e.end > e.start)
+const turning = replay.events.filter(e => e.action === 'lower_water' && e.end > e.start &&
+  e.changes.some(c=>c.target==='lock_water' && c.path==='state.water_level' && c.after===0))
+assert.equal(turning.length,1)
 let gripError = 0, gripSamples = 0
 function checkGrip() {
   // Hands alternate on the rim. At least one finger joint should remain
@@ -202,26 +206,52 @@ function gateAt(id, edge, axis) {
   const {a,b} = replay.edges[edge]
   const knots = path(edge,a,b).map(([x,,z]) => [x,z])
   assert.ok(legs(knots).some(([u,v]) => distance([centre.x,centre.z],u,v) < .01), `${id} 闸线错位`)
-  assert.ok(bounds(leaf).max.y < bounds(hull).min.y && half*2 > bounds(hull).getSize(new Vector3()).z)
-  return {centre, half, leaf}
+  assert.ok(gate.visible && half*2 > bounds(hull).getSize(new Vector3()).z)
+  // Only the inlet starts open. Measure each navigation gate's keel
+  // clearance under the moving hull, not against a moored vessel.
+  if (axis === 'x') assert.ok(bounds(leaf).max.y < bounds(hull).min.y)
+  else assert.ok(bounds(leaf).max.y > bounds(hull).min.y)
+  return {centre, half, leaf, id, keel:Infinity, side:Infinity}
 }
-const east = gateAt('east_gate','c08','z'), west = gateAt('west_gate','c30','x')
-let keel = Infinity, side = Infinity, westGap = Infinity, margin = Infinity
-let firstCrossing, lastCrossing
+const east = gateAt('east_gate','c08','z'), west = gateAt('west_gate','c21','z')
+const flood = gateAt('flood_gate','c30','x')
+let floodGap = Infinity, margin = Infinity, high = -Infinity, low = Infinity
 const overlap = new Map()
 function clearance(frame, devices) {
-  const boat = bounds(hull), plate = bounds(east.leaf), inlet = bounds(west.leaf)
+  const boat = bounds(hull), inlet = bounds(flood.leaf)
   const {min,max} = boat
-  if (min.x <= plate.max.x && max.x >= plate.min.x) {
-    assert.ok(frame.items.east_gate.state.open && devices.east === 1, '东闸过早合拢')
-    firstCrossing ??= frame.time
-    lastCrossing = frame.time
-    keel = Math.min(keel,min.y-plate.max.y)
-    side = Math.min(side,east.half-Math.max(east.centre.z-min.z,max.z-east.centre.z))
+  assert.equal(float.position.y,lockLevel(frame))
+  const position=assets.boat.position
+  const expected=position.x<west.centre.x ? 1 : position.x<east.centre.x ? lockLevel(frame) : 0
+  // Include the small waves that wrap around the outlet and the larger
+  // wind waves (0.207 m combined amplitude) out in the bay.
+  assert.ok(Math.abs(position.y-expected)<(position.x<east.centre.x ? .06 : .21),`船身与水面分离 t=${frame.time}`)
+  assert.ok(!devices.west || !devices.east,'两道通航闸同时开启')
+  for (const gate of [west,east]) {
+    const plate=bounds(gate.leaf)
+    if (min.x > plate.max.x || max.x < plate.min.x) continue
+    assert.ok(frame.items[gate.id].state.open && (gate===west?devices.west:devices.east)===1,
+      `${gate.id} 未完全开启或过早合拢`)
+    assert.equal(lockLevel(frame),gate===west?1:0)
+    gate.first ??= frame.time
+    gate.last = frame.time
+    gate.keel = Math.min(gate.keel,min.y-plate.max.y)
+    gate.side = Math.min(gate.side,gate.half-Math.max(gate.centre.z-min.z,max.z-gate.centre.z))
   }
   if (min.x <= inlet.max.x && max.x >= inlet.min.x) {
-    assert.equal(frame.items.west_gate.state.open, false)
-    westGap = Math.min(westGap,min.z-inlet.max.z)
+    assert.equal(frame.items.flood_gate.state.open, false)
+    floodGap = Math.min(floodGap,min.z-inlet.max.z)
+  }
+  if (turning[0].start <= frame.time && frame.time < turning[0].end) {
+    assert.equal(devices.west,0)
+    assert.equal(devices.east,0)
+    assert.ok(min.x>bounds(west.leaf).max.x && max.x<bounds(east.leaf).min.x)
+    const {x,y,z}=assets.boat.position
+    assert.equal(x,cells.chamber[0])
+    assert.equal(z,cells.chamber[2])
+    assert.ok(Math.abs(y-lockLevel(frame))<.05,'船体未随水位升降')
+    high=Math.max(high,y)
+    low=Math.min(low,y)
   }
   if (frame.movements.some(m => m.target_id === 'evac_boat')) {
     assert.equal(devices.gangway, 0)
@@ -269,7 +299,7 @@ function capture(forward, step) {
       if (line.visible) assert.ok(line.geometry.parameters.path.getPoint(0).distanceTo(eye.getWorldPosition(new Vector3())) < .001)
     }
   }
-  const result = [frame.time,frame.eventIndex,frame.chapterIndex,...Object.values(devices),
+  const result = [frame.time,frame.eventIndex,frame.chapterIndex,float.position.y,...Object.values(devices),
     ...assets.boat.position.toArray(),...assets.boat.quaternion.toArray(),
     ...[...roles,'medicine_box'].flatMap(id => cast.locate(id)?.toArray() ?? [])]
   if (step%16 === 0) result.push(...stage.trail(frame).flatMap(p => p.toArray()))
@@ -286,10 +316,14 @@ for (let i=1; i<=steps; i++) {
 assert.ok(clock.finished && !clock.playing)
 assert.ok(gripSamples > 0, '未采到有效手轮操作')
 assert.ok(cast.locate('medicine_box').distanceTo(vector(mounts.hospital_cabinet)) < .21)
-assert.ok([keel,side,westGap,margin].every(x => x > 0 && Number.isFinite(x)), '船身净空不足或未经过闸区')
+assert.ok([west.keel,east.keel,west.side,east.side,floodGap,margin].every(x => x > 0 && Number.isFinite(x)), '船身净空不足或未经过闸区')
+assert.ok(high-low>.94 && high-low<1.06,'船在闸室内应下降约一米')
 assert.deepEqual([...overlap.keys()], ['wharf','hospital_dock'])
-const closing = replay.events.find(e => e.action === 'close_gate' && e.start > firstCrossing)
-assert.ok(lastCrossing < closing.start)
+assert.ok(west.last<turning[0].start && turning[0].end<east.first)
+for(const gate of [west,east]){
+  const closing=replay.events.find(e=>e.action==='close_gate' && e.inputs.gate===gate.id)
+  assert.ok(gate.last<closing.start)
+}
 clock.play(-1)
 for (let i=steps-1; i>=0; i--) {
   clock.advance(i===steps-1 ? replay.duration-i/hz : 1/hz)
@@ -333,5 +367,6 @@ clock.seeking = false
 clock.advance(2)
 assert.equal(clock.frame.time,9)
 console.log(`主岛 ${hectares.toFixed(4)} 公顷，${streets.length} 条街路相通。案例 64 地点、55 条边双向可定位。`)
-console.log(`东闸侧向与船底保守余量 ${side.toFixed(3)} / ${keel.toFixed(3)} m，西闸相隔 ${westGap.toFixed(3)} m，离岸最小余量 ${margin.toFixed(3)} m。两泊位跳板搭岸 ${[...overlap.values()].map(x=>x.toFixed(3)).join(' / ')} m。`)
+for(const gate of [west,east])console.log(`${gate.id} 侧向与船底保守余量 ${gate.side.toFixed(3)} / ${gate.keel.toFixed(3)} m。`)
+console.log(`船体下降 ${(high-low).toFixed(3)} m，防洪闸相隔 ${floodGap.toFixed(3)} m，离岸最小余量 ${margin.toFixed(3)} m。两泊位跳板搭岸 ${[...overlap.values()].map(x=>x.toFixed(3)).join(' / ')} m。`)
 console.log(`正逆向 ${history.length} 个时刻构件和人物位置一致。步行动线抽样最大竖向偏差 ${(footError*100).toFixed(2)} cm，技师握持手指关节与最近手轮顶点相距至多 ${(gripError*100).toFixed(2)} cm。`)

@@ -5,6 +5,7 @@ import { terrainHeight } from '../terrain.ts'
 import { walkingSurface } from './surface.ts'
 import { createVisitor } from './model.ts'
 import { place as localName } from '../places.ts'
+import { cells } from '../atlas.ts'
 
 // Directions are horizontal look vectors. Elevated timber landings need
 // a deck datum because terrainHeight correctly returns seabed below them.
@@ -12,7 +13,7 @@ export const arrivals = [
   {name:'渔行街',x:-169,z:85.85,dx:-1,dz:.45},
   {name:'钟楼广场',x:-239.3,z:115.3,dx:.018,dz:1},
   {name:'鱼市岸街',x:-210,z:79.82,dx:-1,dz:.19},
-  {name:'内港码头',x:-48.1,z:14.1,y:1.2,dx:.70,dz:-1,pitch:1.258},
+  {name:'内港码头',x:-48.1,z:14.1,y:cells.wharf[1],dx:.70,dz:-1,pitch:1.258},
   {name:'双泵房',x:-50.94,z:-11.5,y:3.2,dx:1,dz:-.27},
   {name:'高栈道',x:4.9,z:16.8,y:12.3,dx:1,dz:.17},
   {name:'东岬医院',x:59.9,z:24.95,y:3.6,dx:1,dz:.02},

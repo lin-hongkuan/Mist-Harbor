@@ -1,6 +1,6 @@
 import { cast } from './cast.ts'
 import { MathUtils, Vector3 } from 'three'
-import type { XYZ } from './atlas.ts'
+import { cells, mounts, type XYZ } from './atlas.ts'
 import type { Frame, Replay, ReplayEvent } from './replayTypes.ts'
 import type { Locate } from './ensemble.ts'
 import { clinicShot } from './clinicShots.ts'
@@ -28,6 +28,7 @@ export const landmarks:Record<string,()=>Shot>={
   works:()=>shot('旧水利设施',[-109.52,28.68,-126.08],[-74.12,11.28,-95.11],48.5),
   village:()=>shot('西坡村',[-637,108,77],[-669,42,151],48),
   regional:()=>shot('双闸工区',[90,38,-4],[-9,4,5],51),
+  chamber:()=>shot('船闸全景',[17,40,22],[17,1,0],47),
   island:()=>shot('全岛',[-389,904,258],[-399,1,1],54),
   top:()=>shot('正上方俯瞰',[-399,961,1.01],[-399,1,1],54),
   ridge:()=>shot('东岬礁脊',[131,9,-24],[37,7,-20],50),
@@ -36,12 +37,14 @@ export const landmarks:Record<string,()=>Shot>={
   grove:()=>shot('东岬松林',[49,15,12],[66,14,39],35),
 }
 export const subjects:Record<string,[string,XYZ,number]>={
-  evac_boat:['避难艇',[-13.27,3.77,-5.87],1.91],
+  evac_boat:['避难艇',[-12.6,6.3,-4.8],1.91],
   medic:[cast.medic+' · 医护',[3.4,2.77,-4.7],1.0],
   engineer:[cast.engineer+' · 技师',[3.32,3.05,4.57],1.04],
   medicine_box:['药箱',[-2.2,1.94,-3.56],.04],
-  east_gate:['东闸',[17.3,8,-8],3.1],
-  west_gate:['西闸',[4.6,7.3,18],3.1],
+  east_gate:['外湾闸',[17.3,8,-8],3.1],
+  west_gate:['内港闸',[17.3,8,-5],3.1],
+  flood_gate:['北渠防洪闸',[4.6,7.3,18],3.1],
+  gauge:['闸室水尺',[1.9,1.43,5.7],.41],
   wheel:['共控台',[1.63,.8,1.87],.01],
   radio:['港务电台',[-2.67,1.18,-2.5],.04],
   hospital_cabinet:['医院药柜',[.08,1.95,-2.97],.23],
@@ -63,6 +66,7 @@ export function focus(id:string,locate:Locate,offset?:XYZ,lift?:number,name?:str
 
 function inspect(e:ReplayEvent,locate:Locate) {
   if (e.inputs.gate) return focus(String(e.inputs.gate),locate)
+  if (e.action==='lower_water') return focus('gauge',locate)
   if (e.inputs.pump) return focus(String(e.inputs.pump),locate,[3.8,2.94,4.56],1.45,e.inputs.pump==='west_pump'?'西泵房':'东泵房')
   if (e.inputs.basin || e.inputs.pumps) return focus('wheel',locate)
   if (e.actor==='dispatcher') return focus('radio',locate)
@@ -73,9 +77,77 @@ function inspect(e:ReplayEvent,locate:Locate) {
   return focus(e.actor??'wharf',locate)
 }
 
+// A paired transit has two separate log entries with a stationary interval
+// between them. Older single-leg replays keep their original sailing shots.
+function lockSequence(replay:Replay) {
+  const events=replay.events.filter(e=>e.status==='applied')
+  const leg=(from:string,to:string)=>events.find(e=>e.movements.some(m=>
+    m.target_id==='evac_boat' && m.from_cell===from && m.to_cell===to))
+  const entering=leg('wharf','chamber'),leaving=leg('chamber','outer_bay')
+  if(!entering||!leaving)return
+  const gate=(id:string,action:string,before:number)=>events.findLast(e=>
+    e.inputs.gate===id && e.action===action && e.start<=before)
+  const lockIn=gate('west_gate','open_gate',entering.start)
+  const lockOut=gate('east_gate','open_gate',leaving.start)
+  const shut=gate('west_gate','close_gate',leaving.start)
+  const load=events.find(e=>e.action==='load_cargo_onto_boat')
+  const [wx]=mounts.west_gate,[ex]=mounts.east_gate,[cx]=cells.chamber
+  function gauge(){
+    const [x,,z]=mounts.gauge
+    return shot('闸室水尺',[x+1.52,2.86,z+5.49],[x,1.47,z],38)
+  }
+  const lowering=events.filter(e=>e.action==='lower_water'&&e.end>e.start)
+  const last=events.find(e=>e.action==='close_gate'&&e.inputs.gate==='east_gate'&&e.start>=leaving.end)
+  const entryView=(name:string,x:number)=>shot(name,[wx+12,16.6,13.65],[x,2.5,0],48)
+  const exitView=(name:string,x:number)=>shot(name,[ex-14,16.85,13.65],[x,2.6,0],49)
+  return (frame:Frame,locate:Locate):Shot|undefined=>{
+    const {time}=frame
+    const descent=lowering.find(e=>e.start<=time&&time<e.end)
+    if(descent) {
+      const f=(time-descent.start)/(descent.end-descent.start)
+      if(descent.start<entering.start) {
+        if(f<.28)return focus('wheel',locate,[2.11,1.54,3.1],.34,'双泵共控室',43)
+        return gauge()
+      }
+      // Keep the horizon and the masonry fixed for the full lowering
+      // stroke. Following the hull vertically would hide the change of head.
+      if(f<.13)return focus('wheel',locate,[1.82,1.16,2.24],.1,'双泵共控室',41)
+      if(f<.87)return shot('随水下降',[cx+8.7,4.42,6.94],[cx,2.29,0],49)
+      return gauge()
+    }
+    if(load&&time>=load.start&&time<load.start+.19) {
+      return dolly(shot('后甲板',[-44.86,4.12,3.24],[-46.87,2.92,8.6],45),
+        shot('后甲板',[-44.9,4,3.64],[-47,2.97,8.61],44),(time-load.start)/.19)
+    }
+    if(lockIn&&time>=lockIn.start&&time<entering.start)
+      return shot('内港闸',[wx+16.4,6.53,-3.24],[wx,3.6,.16],45)
+    if(time>=entering.start&&time<entering.end) {
+      const boat=locate('evac_boat')
+      if(boat){
+        if(boat.x<wx-11)return focus('evac_boat',locate,[-12.6,6.1,-5.8],1.92,'内侧泊道',42)
+        return entryView('内港闸 · 越线',wx+(boat.x-wx)*.5)
+      }
+    }
+    if(shut&&time>=Math.max(entering.end,shut.start)&&time<shut.start+.82)
+      return time<shut.start+.51 ? entryView('内港闸 · 合拢',(wx+cx)/2) : landmarks.chamber()
+    if(lockOut&&time>=lockOut.start&&time<leaving.start)
+      return shot('外湾闸',[ex+17.8,6.35,-3.31],[ex,3.38,0],44)
+    if(time>=leaving.start&&time<leaving.end) {
+      const boat=locate('evac_boat')
+      if(boat){
+        if(boat.x<ex-10)return focus('evac_boat',locate,[-12.4,7.18,-4.4],1.89,'闸室水道',47)
+        return exitView('外湾闸 · 越线',ex+Math.min(5,(boat.x-ex)*.5))
+      }
+    }
+    if(last&&time>=last.start&&time<last.start+.83)
+      return exitView('外湾闸 · 合拢',ex+5)
+  }
+}
+
 /** A cut assigns a viewpoint to an existing interval. It cannot reschedule
  * the launch, insert a story action or determine a gate's state. */
 export function direct(replay:Replay) {
+  const lock=lockSequence(replay)
   const chapters=replay.chapters.map(c=>{
     const events=replay.events.slice(c.firstEvent,c.lastEvent+1).filter(e=>e.status==='applied')
     const first=(s:string)=>events.find(e=>e.action===s)
@@ -93,11 +165,14 @@ export function direct(replay:Replay) {
     const e=replay.events[eventIndex]
     if(eventMode) {
       if(!e)return harbor()
+      if(e.inputs.gate||e.action==='lower_water'||e.action==='navigate_boat')return inspect(e,locate)
       if(e.actor && locate(e.actor) && e.actor!=='hospital_dock_signal')
         return focus(e.actor,locate)
       return inspect(e,locate)
     }
     if (individual&&e) return inspect(e,locate)
+    const lockShot=lock?.(frame,locate)
+    if(lockShot)return lockShot
     const c=replay.chapters[chapter]
     const {passages,closing,gangway,valve,receipt,departure,loaded}=chapters[chapter]
     const sailing=passages.find(s=>s.start<=time&&time<s.end)
@@ -116,7 +191,7 @@ export function direct(replay:Replay) {
         shot('封航钟',[-61.3,6.06,13.42],[-59.8,6.26,16.68],34),
         shot('封航钟',[-61,6.11,13.97],[-59.8,6.26,16.68],32),(elapsed-opening)/.56)
     }
-    if (valve && departure && time>=valve.start && time<departure.start) {
+    if (!lock && valve && departure && time>=valve.start && time<departure.start) {
       // The near rail, seated passengers and medic beyond the gangway
       // share one frame only once the trace has transferred the case.
       const insert=loaded?Math.min(.39,(departure.start-loaded.start)*.4):0
@@ -133,8 +208,8 @@ export function direct(replay:Replay) {
     if (sailing) {
       const f=(time-sailing.start)/(sailing.end-sailing.start)
       if (sailing.movements.some(m=>m.path.includes('c08'))) {
-        if (f<.16) return dolly(shot('东闸',[53.4,5.56,-5.13],[34,3.55,.3],43),
-          shot('东闸',[51.8,5.41,-4.92],[34,3.55,.3],43),f/.16)
+        if (f<.16) return dolly(shot('外湾闸',[53.4,5.56,-5.13],[34,3.55,.3],43),
+          shot('外湾闸',[51.8,5.41,-4.92],[34,3.55,.3],43),f/.16)
         // Slip from the port quarter to the centreline in one movement.
         // Leave the floating camera behind as the stern crosses the sill.
         if (f<.79) {
@@ -142,7 +217,7 @@ export function direct(replay:Replay) {
           return focus('evac_boat',locate,[-13.27-8.2*p,3.77+.61*p,-5.87+7.99*p],
             1.91+.94*p,f<.51?'内侧泊道':'闸室水道',40-p)
         }
-        return shot('东闸 · 越线',[9,4.1,4.35],[34.9,2.61,.29],38)
+        return shot('外湾闸 · 越线',[9,4.1,4.35],[34.9,2.61,.29],38)
       }
       if (f<.26) return dolly(shot('引航灯',[49.6,21.84,-.75],[63,15.22,16],44),
         shot('引航灯',[51.1,21.25,.49],[62.8,15.5,16],42),f/.26)
@@ -152,16 +227,16 @@ export function direct(replay:Replay) {
     }
     if (closing && time>=closing.start && time<closing.start+.83 &&
         passages.some(s=>s.end<=closing.start && s.movements.some(m=>m.path.includes('c08')))) {
-      return shot('东闸 · 合拢',[9,4.1,4.35],[34.9,2.61,.29],38)
+      return shot('外湾闸 · 合拢',[9,4.1,4.35],[34.9,2.61,.29],38)
     }
     if (gangway && !passages.length && !receipt) {
       if (time<gangway.start) return dolly(
-        shot('内港码头',[-26.2,8.42,.2],[-45.6,2.57,12.8],43),
-        shot('内港码头',[-29.2,7.49,1.5],[-45.6,2.68,12.9],40),elapsed/Math.max(.01,gangway.start-c.start))
+        shot('内港码头',[-26.2,9.42,.2],[-45.6,3.57,12.8],43),
+        shot('内港码头',[-29.2,8.49,1.5],[-45.6,3.68,12.9],40),elapsed/Math.max(.01,gangway.start-c.start))
       if (m?.target_id==='medic') return focus('medic',locate,[-5.2,3.18,-2.91],1.13,'内港码头',36)
       const sweep=m?.target_id==='child' ? .54+.46*m.progress : (m?.progress??0)*.54
-      return dolly(shot('候船棚',[-51.94,4.71,10.63],[-45.91,2.25,15.14],45),
-        shot('候船棚',[-51,3,11],[-46,2,14.3],45),sweep)
+      return dolly(shot('候船棚',[-51.94,5.71,10.63],[-45.91,3.25,15.14],45),
+        shot('候船棚',[-51,4,11],[-46,3,14.3],45),sweep)
     }
     if (receipt) {
       const clinic=clinicShot(frame,locate,receipt)

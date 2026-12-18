@@ -3,9 +3,12 @@ import {
   Vector2, Vector3, Vector4, WebGLRenderTarget,
   type Object3D, type Scene, type WebGLRenderer,
 } from 'three'
+import { innerLevel } from '../atlas.ts'
+import { sill, westSill } from './current.ts'
 
 const flip = new Matrix4().makeScale(1,-1,1)
-const chamber = new Box3(new Vector3(-20.2,-.1,-8),new Vector3(37.2,2.15,8))
+const chamber = new Box3(new Vector3(westSill,-.1,-8),new Vector3(sill,2.15,8))
+const harbor = new Box3(new Vector3(-426,innerLevel-.12,-109),new Vector3(23,innerLevel+.12,76))
 const up = new Vector3(0,1,0)
 const direction=new Vector3()
 
@@ -66,22 +69,25 @@ class Reflection {
   }
 }
 
-/** High water needs its own view of the walls and tide marks. When the two
- * levels coincide, or when the whole chamber is offscreen, pay for one pass. */
+/** The chamber shares the reflection of whichever pool it meets. Capture
+ * another plane only when a distinct chamber level is actually visible. */
 export function lookingGlass(scene: Scene, renderer: WebGLRenderer, water: Object3D) {
   const sea = new Reflection('Roadstead reflection')
+  const inner = new Reflection('Inner harbor reflection')
   const lock = new Reflection('Lock reflection')
   const size = new Vector2()
   const frustum = new Frustum()
   const view = new Matrix4()
   const uniforms = {
     seaView: {value:sea.vp}, seaMap: {value:sea.map.texture},
+    harborView: {value:inner.vp}, harborMap: {value:inner.map.texture},
     lockView: {value:lock.vp}, lockMap: {value:lock.map.texture},
-    reflectSea: {value:0}, reflectLock: {value:0},
+    reflectSea: {value:0}, reflectLock: {value:0}, reflectHarbor:{value:0},
   }
   function expose(camera: PerspectiveCamera, level: number, fine:boolean) {
     uniforms.reflectSea.value=0
     uniforms.reflectLock.value=0
+    uniforms.reflectHarbor.value=0
     // At chart height the entire visible sea is painted from the depth
     // chart. A high camera looking along the horizon still needs the mirror.
     const down=-camera.getWorldDirection(direction).y
@@ -99,9 +105,14 @@ export function lookingGlass(scene: Scene, renderer: WebGLRenderer, water: Objec
     try {
       const ok = sea.capture(renderer,scene,camera,0,size,scale)
       uniforms.reflectSea.value = Number(ok)
-      if (level > .01 && ok && camera.position.y<333) {
+      if (ok && camera.position.y<333) {
         frustum.setFromProjectionMatrix(view.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse))
-        if (frustum.intersectsBox(chamber)) {
+        const visibleLock=frustum.intersectsBox(chamber)
+        const atHarbor=Math.abs(level-innerLevel)<.01
+        if (frustum.intersectsBox(harbor) || (atHarbor && visibleLock)) {
+          uniforms.reflectHarbor.value = Number(inner.capture(renderer,scene,camera,innerLevel,size,scale*.75))
+        }
+        if (visibleLock && !atHarbor && level>.01) {
           uniforms.reflectLock.value = Number(lock.capture(renderer,scene,camera,level,size,scale*.75))
         }
       }
@@ -113,5 +124,5 @@ export function lookingGlass(scene: Scene, renderer: WebGLRenderer, water: Objec
       renderer.setRenderTarget(output,face,mip)
     }
   }
-  return {uniforms, expose, dispose() { sea.map.dispose(); lock.map.dispose() }}
+  return {uniforms, expose, dispose() { sea.map.dispose(); inner.map.dispose(); lock.map.dispose() }}
 }

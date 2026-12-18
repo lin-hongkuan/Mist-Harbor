@@ -10,10 +10,14 @@ export type XZ = [x: number, z: number]
  * The upper pool closes against stone to the north. There is no eastern outlet. */
 export const coast: XZ[] = site.coast
 
+// Fixed quay freeboard matches the launch's deck when moored in the upper pool.
+export const innerLevel = 1
+const quay = innerLevel + 1.2
+
 export const cells: Record<string,XYZ> = {
   // The radio yard, the old salt warehouses and two overlapping walks.
   control: [-61.8,3.05,20.3], dispatch_yard: [-57.1,2.65,26.9],
-  wharf: [-45.85,1.2,12.88], shelter: [-45.85,1.2,20.4], shelter_rear: [-49.3,2.85,29.2],
+  wharf: [-45.85,quay,12.88], shelter: [-45.85,quay,20.4], shelter_rear: [-49.3,2.85,29.2],
   dry_store: [-41.9,4.6,34.6], supply_court: [-31.6,5.24,31.5], side_shelter: [-15.8,9.36,31.2],
   stair_rest: [1.3,13.1,30.7], beacon_keeper: [25.3,16.55,28.6],
   coast_path: [-35.2,3.65,22.6], coast_mid: [-16.1,6.65,18.55], cliff_path: [4.9,12.3,16.8],
@@ -23,7 +27,7 @@ export const cells: Record<string,XYZ> = {
   tide_monitor: [-34.5,3.36,-21.8], tide_service: [-43.7,4.75,-25.75],
   flood_channel: [-26,0,-25], tide_storage: [-21,0,-46], upper_inlet: [-11,0,-66],
   // The natural inlet turns into a straight, cut stone chamber.
-  west_gate_cell: [-26,0,5.25], inner_basin: [-9.2,0,1.55], chamber: [8,0,0],
+  west_gate_cell: [-26,0,5.25], inner_basin: [-9.2,0,0], chamber: [8,0,0],
   east_gate_cell: [26.4,0,0], outer_bay: [51.6,0,0], sea_lane: [70.4,0,1.8],
   hospital_channel: [81.5,0,12.4], bay_turn: [71,0,-18.3], bay_north: [75,0,-42.6],
   bay_rest: [98.9,0,-35.4], rescue_cove: [103.2,0,-63.4], channel_buoy: [100.5,0,-6.5],
@@ -42,12 +46,12 @@ export const cells: Record<string,XYZ> = {
 }
 export const berths: Record<string,XYZ> = { wharf: [-44,0,8], hospital_dock: [78,0,27] }
 export const mounts: Record<string,XYZ> = {
-  west_gate: [-26,0,-12], east_gate: [34,0,0],
+  flood_gate: [-26,0,-12], west_gate: [0,0,0], east_gate: [34,0,0],
   console: [-49,3.2,-13.69], wheel: [-49,4.28,-13.25],
   west_pump: [-57,3.2,-14.48], east_pump: [-41,3.2,-14.48],
   bell: [-59.8,6.23,16.68], radio: [-61.8,4.23,21.66],
   hospital_cabinet: [63.5,4.56,40.53], hospital_dock_signal: [57.9,19.3,15.04],
-  lock_water: [8,0,0], gauge: [22.7,1.23,-7.65], cargo_hoist: [-41.24,1.2,13.55],
+  lock_water: [8,0,0], gauge: [22.7,1.23,-7.65], cargo_hoist: [-41.24,quay,13.55],
 }
 export const eastPass = ['c05','c06','c21','c07','c08']
 export const walkToCourt = ['c10','c11','c12','c19','c13','c20','c15']
@@ -55,6 +59,6 @@ export const couriers = ['c17','c16','c18']
 export const village: [number,number,number,number,number][] = site.buildings.slice(4,11)
   .map(({x,z,width,depth,yaw})=>[x,z,width,depth,-yaw])
 export const plans = {
-  radio: [-61.8,3.05,21.6,7.4,8.4], shelter: [-45.85,1.20,20.42,9.2,6.67],
+  radio: [-61.8,3.05,21.6,7.4,8.4], shelter: [-45.85,quay,20.42,9.2,6.67],
   pumpHall: [-49,3.2,-13.7,24,8.6], clinic: [63.5,3.60,39.2,17.4,13.6],
 } as const

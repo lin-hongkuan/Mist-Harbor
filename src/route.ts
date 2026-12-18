@@ -2,7 +2,7 @@ import { berths, cells, type XYZ } from './atlas.ts'
 import { footpaths, walkPath } from './walk.ts'
 
 const tangents: Record<string, XYZ> = {
-  wharf:[16,0,0], west_gate_cell:[18,0,-4.6], inner_basin:[16,0,-2.8],
+  wharf:[16,0,0], west_gate_cell:[18,0,-4.6], inner_basin:[16,0,0],
   chamber:[18,0,0], east_gate_cell:[19,0,0], outer_bay:[22,0,0],
   sea_lane:[16,0,6.8], hospital_channel:[.25,0,14.7], hospital_dock:[0,0,13.3],
 }

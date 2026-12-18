@@ -4,6 +4,7 @@ import type { Locate } from './ensemble.ts'
 import type { Frame, Replay } from './replayTypes.ts'
 import { ground, terrainHeight } from './terrain.ts'
 import { lockLift } from './weather/current.ts'
+import { lockLevel } from './lockLevel.ts'
 import type { Walk } from './visitor/walk.ts'
 
 const {clamp}=MathUtils
@@ -16,6 +17,8 @@ export class Camera {
   private points=new Map<number,{x:number;y:number}>()
   private keys=new Set<string>()
   private fov=40
+  private level=0
+  private opening=0
   private clearance=1.4
   private lastTracked=''
   private director:ReturnType<typeof direct>
@@ -101,6 +104,9 @@ export class Camera {
     this.keys.clear()
     this.walk.stick.x=this.walk.stick.y=0
   }
+  private surface(x:number,z:number) {
+    return Math.max(terrainHeight(x,z),lockLift(x,z,this.level,this.opening))
+  }
   // Pick a moving subject in screen space or intersect the surveyed
   // surface. This never issues a movement or selection to the simulation.
   private visit(x:number,y:number,w:number,h:number) {
@@ -109,7 +115,7 @@ export class Camera {
     const point=new Vector3()
     const above=(distance:number)=>{
       point.copy(origin).addScaledVector(ray,distance)
-      return point.y-Math.max(0,terrainHeight(point.x,point.z))
+      return point.y-this.surface(point.x,point.z)
     }
     let lo=0,hi=.25
     while(hi<camera.far&&above(hi)>0) {
@@ -150,13 +156,13 @@ export class Camera {
     this.target.addScaledVector(right,x).addScaledVector(right.cross(up),z)
     this.target.x=clamp(this.target.x,-1070,240)
     this.target.z=clamp(this.target.z,-475,460)
-    this.target.y=Math.max(0,terrainHeight(this.target.x,this.target.z))+this.clearance
+    this.target.y=this.surface(this.target.x,this.target.z)+this.clearance
   }
   private zoom(factor:number) {this.orbit.radius=clamp(this.orbit.radius*factor,.74,1600)}
   private detach() {
     if (this.mode!=='free') {
       this.orbit.setFromVector3(this.view.position.clone().sub(this.target))
-      this.clearance=clamp(this.target.y-Math.max(0,terrainHeight(this.target.x,this.target.z)),.55,245)
+      this.clearance=clamp(this.target.y-this.surface(this.target.x,this.target.z),.55,245)
     }
     this.current='free'
     this.tracking=''
@@ -203,7 +209,7 @@ export class Camera {
   point(x:number,z:number,radius=45) {
     this.keys.clear()
     this.detach()
-    const h=Math.max(0,terrainHeight(x,z))
+    const h=this.surface(x,z)
     this.clearance=1.4
     this.target.set(x,h+this.clearance,z)
     this.orbit.set(radius,radius<20?1.24:.72,this.orbit.theta)
@@ -217,6 +223,8 @@ export class Camera {
   get moving(){return this.mode==='orbit'||this.mode==='walk'||this.keys.size!==0}
   get resting(){return this.mode==='walk'&&!this.keys.size&&!this.points.size&&this.walk.stick.x===0&&this.walk.stick.y===0}
   update(frame:Frame,dt:number,individual:boolean,opening:number) {
+    this.level=lockLevel(frame)
+    this.opening=opening
     this.walk.body.visible=this.mode==='walk'
     if(this.mode==='walk')this.apply(this.walk.update(dt,this.keys))
     else if (this.mode==='cinematic'||this.mode==='event')
@@ -241,8 +249,7 @@ export class Camera {
         this.pan(d*sign('D','A'),d*sign('S','W'))
       }
       const p=this.view.position.setFromSpherical(this.orbit).add(this.target)
-      const level=Number(frame.items.lock_water?.state.water_level??0)
-      p.y=Math.max(p.y,ground(p.x,p.z)+.39,lockLift(p.x,p.z,level,opening)+.35)
+      p.y=Math.max(p.y,ground(p.x,p.z)+.39,lockLift(p.x,p.z,this.level,opening)+.35)
     }
     this.view.near=clamp(this.view.position.distanceTo(this.target)*.0017,.041,1.5)
     this.view.fov=360*Math.atan(Math.tan(Math.PI*this.fov/360)*clamp(1.41/this.view.aspect,1,1.82))/Math.PI

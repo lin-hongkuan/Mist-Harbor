@@ -1,8 +1,9 @@
-import { mounts } from '../atlas.ts'
+import { innerLevel, mounts } from '../atlas.ts'
 
 // The solid plate is off-centre inside the gate frame. Both rows must stay
 // inside the steel so a high pool never exposes a vertical face of water.
 export const sill = mounts.east_gate[0] - .20
+export const westSill = mounts.west_gate[0] - .20
 export const halfJoint = .04
 
 const ease = (a: number, b: number, x: number) => {
@@ -10,14 +11,17 @@ const ease = (a: number, b: number, x: number) => {
   return f*f*(3-2*f)
 }
 
-/** Static rise in metres, including the west-side transition to the berth.
- * During the opening stroke, spread the outflow between the two gauges. */
-export function lockLift(x: number, z: number, level: number, open: number) {
-  const outlet = ease(.08,.206,open)
-  const lip = ease(sill-halfJoint,sill+halfJoint,x)
-  const bay = ease(23.35,37.2,x)
-  const fraction = ease(-20.2,1.25,x) * (1-ease(7.96,11.35,Math.abs(z)))
-  return level * fraction * (1 - (lip+(bay-lip)*outlet))
+// The rectangle closes through solid ground, including the headrace north
+// of the flood gate. Only the two submerged sill joints cut navigable water.
+const basin={left:-447,north:-120,south:94,inlet:24,turn:-23,capeX:-45,capeZ:45}
+export function lockLift(x:number,z:number,level:number,_opening:number,legacy=false) {
+  const inside=x>basin.left && z>basin.north && z<basin.south && (x<basin.capeX||z<basin.capeZ)
+  if(inside && z<basin.turn && x<basin.inlet)return innerLevel
+  // Older imported projections have a side sluice but no west leaf.
+  // Keep their original continuous approach, so the hull never drops a metre.
+  const west=legacy && Math.abs(z)<8.1 ? ease(-18,1,x) : ease(westSill-halfJoint,westSill+halfJoint,x)
+  const east=ease(sill-halfJoint,sill+halfJoint,x)
+  return (inside?innerLevel*(1-west):0)+(Math.abs(z)<8.1?level*west*(1-east):0)
 }
 
 // Wave numbers in radians/metre. Deep-water dispersion keeps the longer
@@ -49,15 +53,20 @@ export function swellAt(x: number, z: number, time: number) {
 }
 
 export const tideGLSL = /* glsl */ `
+  uniform float legacyLock;
   float openSea(vec2 p) {
     float pontoon = 1. - smoothstep(12.,29.,p.y)*(1.-smoothstep(76.,96.,p.x));
     float harbor = .35*smoothstep(71.,151.,-p.x)*(1.-smoothstep(25.,89.,abs(p.y)));
     return harbor + smoothstep(31.,84.,p.x)*(.22+.78*pontoon);
   }
-  float head(vec2 p, float level, float gate) {
-    float lip = smoothstep(${(sill-halfJoint).toFixed(3)},${(sill+halfJoint).toFixed(3)},p.x);
-    float fall = mix(lip,smoothstep(23.35,37.2,p.x),smoothstep(.08,.206,gate));
-    return level * smoothstep(-20.2,1.25,p.x) * (1.-smoothstep(7.96,11.35,abs(p.y))) * (1.-fall);
+  float head(vec2 p, float level) {
+    bool insideBasin = p.x>${basin.left}. && p.y>${basin.north}. && p.y<${basin.south}.
+                    && (p.x<${basin.capeX}. || p.y<${basin.capeZ}.);
+    if(insideBasin && p.y<${basin.turn}. && p.x<${basin.inlet}.)return ${innerLevel.toFixed(3)};
+    float west = smoothstep(${(westSill-halfJoint).toFixed(3)},${(westSill+halfJoint).toFixed(3)},p.x);
+    if(legacyLock>.5 && abs(p.y)<8.1)west=smoothstep(-18.,1.,p.x);
+    float east = smoothstep(${(sill-halfJoint).toFixed(3)},${(sill+halfJoint).toFixed(3)},p.x);
+    return (insideBasin ? ${innerLevel.toFixed(3)}*(1.-west) : 0.) + (abs(p.y)<8.1 ? level*west*(1.-east) : 0.);
   }
   float heightAt(vec2 p, float t) {
     float sea = openSea(p);
