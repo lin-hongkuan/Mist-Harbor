@@ -42,7 +42,7 @@ try{
     })
     assert.deepEqual(blocked,[],'Obstructed controls at '+width+' × '+height)
   }
-  await page.goto(new URL('../dist/Mist-Harbor.html?renderer=cpu&inspect=1',import.meta.url).href)
+  await page.goto(new URL('../dist/Mist-Harbor.html?renderer=cpu&inspect=1&lang=zh',import.meta.url).href)
   await page.waitForFunction(()=>window.harbor||!document.querySelector('#retry').hidden,undefined,{timeout:90000})
   assert(await page.evaluate(()=>!!window.harbor),await at('loadDetail').textContent()+errors.join())
   assert.equal(await elapsed(),0)

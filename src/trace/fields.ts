@@ -1,33 +1,34 @@
+import { en } from '../locale.ts'
 /** Small decoders shared by the two supported on-disk formats. */
 export type Fields = Record<string, unknown>
 
 export function verify(test: unknown, message: string): asserts test {
-  if (!test) throw new Error(`雾港回放无法载入。${message}。`)
+  if (!test) throw new Error((en ? `Cannot load Mist Harbor replay. ${message}.` : `雾港回放无法载入。${message}。`))
 }
 
 export function fields(input: unknown, name: string): Fields {
-  verify(input !== null && typeof input === 'object' && !Array.isArray(input), `缺少有效的${name}`)
+  verify(input !== null && typeof input === 'object' && !Array.isArray(input), (en ? `Missing or invalid ${name}` : `缺少有效的${name}`))
   return input as Fields
 }
 
 export function array(input: unknown, name: string): unknown[] {
-  verify(Array.isArray(input), `${name}应为列表`)
+  verify(Array.isArray(input), (en ? `Expected a list for ${name}` : `${name}应为列表`))
   return input
 }
 
 export function label(input: unknown, name: string): string {
-  verify(typeof input === 'string' && input.trim().length, `缺少${name}`)
+  verify(typeof input === 'string' && input.trim().length, (en ? `Missing ${name}` : `缺少${name}`))
   return input
 }
 
 export function identifier(input: unknown, name: string): string {
   const id = label(input, name)
-  verify(!Object.hasOwn(Object.prototype, id) && id !== 'prototype', `${name}无效`)
+  verify(!Object.hasOwn(Object.prototype, id) && id !== 'prototype', (en ? `Invalid ${name}` : `${name}无效`))
   return id
 }
 
 export function amount(input: unknown, name: string): number {
-  verify(typeof input === 'number' && Number.isFinite(input) && input >= 0, `${name}必须是非负有限数`)
+  verify(typeof input === 'number' && Number.isFinite(input) && input >= 0, (en ? `Expected a finite nonnegative number for ${name}` : `${name}必须是非负有限数`))
   return input
 }
 

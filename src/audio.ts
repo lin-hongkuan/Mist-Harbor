@@ -1,3 +1,4 @@
+import { en } from './locale.ts'
 import type { PerspectiveCamera } from 'three'
 import type { Replay, Frame } from './replayTypes.ts'
 import { HarborMixer, type Locate } from './audio/mixer.ts'
@@ -25,7 +26,7 @@ export class HarborAudio {
     // A volume gesture during a pause must not advance suspended voices.
     if (this.output && !this.audible && this.output.state === 'suspended') return
     if (!this.output) {
-      if (typeof AudioContext === 'undefined') throw new Error('当前浏览器不支持空间声音')
+      if (typeof AudioContext === 'undefined') throw new Error((en ? 'This browser does not support spatial audio.' : '当前浏览器不支持空间声音'))
       const output = new AudioContext({ latencyHint: 'interactive' })
       this.mixer = new HarborMixer(output)
       this.output = output

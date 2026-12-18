@@ -91,3 +91,28 @@
   .jacket-links{margin-top:12px}
   .jacket-bottom span:last-child{display:none}
 }
+
+html:lang(en) .jacket-top,html:lang(en) .jacket-bottom span:last-child{letter-spacing:.045em}
+html:lang(en) #loader .loading-title{letter-spacing:-.025em;text-wrap:balance}
+html:lang(en) #loader .lead{max-width:41em;line-height:1.6;letter-spacing:0;text-wrap:pretty}
+html:lang(en) #loader .jacket-links button{letter-spacing:.015em}
+html:lang(en) #pages :is(header span,#folio){letter-spacing:.055em}
+html:lang(en) #pageTitle{letter-spacing:0;text-wrap:balance}
+html:lang(en) #textBody p{line-height:1.72;letter-spacing:0;text-wrap:pretty}
+@media(max-width:700px){
+  html:lang(en) #loader .loading-title{font-size:min(15vw,77px)}
+  html:lang(en) .jacket-top{gap:6px;font-size:13px;letter-spacing:0}
+  html:lang(en) .jacket-top span{flex-wrap:wrap;gap:3px 8px;line-height:1.4}
+  html:lang(en) .jacket-top button{flex-shrink:0;padding-inline:4px}
+  html:lang(en) #loader .jacket-links{flex-wrap:wrap}
+  html:lang(en) #loader .jacket-links button{padding-inline:9px;gap:6px}
+  html:lang(en) #pages :is(header,nav){padding-inline:3%}
+  html:lang(en) #pages button{padding-inline:7px}
+}
+@media(max-width:520px){
+  html:lang(en) .jacket-top span{flex-direction:column;align-items:start}
+  html:lang(en) .jacket-top span :is(i,em){display:none}
+}
+@media(max-height:510px){
+  html:lang(en) #loader .loading-title{font-size:39px}
+}

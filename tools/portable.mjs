@@ -22,9 +22,9 @@ const page=html.replace(script[0],'').replace(css[0],()=>'<style>'+style+'</styl
   .replace('</body>',()=>blocks.join('\n')+'\n<script type="module">'+code+'</script>\n</body>')
 await writeFile(join(base,'Mist-Harbor.html'),page)
 const reading='Mist-Harbor.html?mode=read'
-await writeFile(join(base,'Reading.html'),`<!doctype html><html lang="zh-CN"><meta charset="utf-8">
-<title>雾港 · 阅读</title><meta http-equiv="refresh" content="0;url=${reading}">
-<a href="${reading}">阅读雾港</a></html>`)
+await writeFile(join(base,'Reading.html'),`<!doctype html><html lang="en"><meta charset="utf-8">
+<title>Mist Harbor · Read</title><meta http-equiv="refresh" content="0;url=${reading}">
+<a href="${reading}">Read Mist Harbor · 阅读雾港</a></html>`)
 const launcher=await readFile(new URL('./Mist-Harbor-CPU.cmd',import.meta.url),'utf8')
 await writeFile(join(base,'Mist-Harbor-CPU.cmd'),launcher.replace(/\r?\n/g,'\r\n'))
 console.log('独立放映页', (Buffer.byteLength(page)/1048576).toFixed(1),'MiB')

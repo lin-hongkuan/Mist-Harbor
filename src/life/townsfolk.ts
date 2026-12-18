@@ -1,4 +1,5 @@
 import { neighbours } from '../cast.ts'
+import { en } from '../locale.ts'
 import { BufferGeometry, Color, MathUtils, Mesh, PlaneGeometry, ShaderMaterial, SkinnedMesh, Sphere, Vector3, type Scene } from 'three'
 import { type Models, part } from '../assets.ts'
 import { Batch } from '../paint.ts'
@@ -153,7 +154,19 @@ function route(stops:Stop[],pace:number) {
   }
 }
 
-const talk={
+const talk=en?{
+  auctions:['Market hand','Hear that bell? The first basket of fish is in.'],
+  promenade:['Dockhand','Watch your step. Wet ropes are the same color as the stones.'],
+  fishRow:['Neighbor','Follow this road past the fish market. Look uphill and you’ll see the clock tower.'],
+  square:['Local','Sweetest water on the island. The crews fill their flasks here before they sail.'],
+  bellLane:['Clock Street local','Count the lamps down from the clock tower steps. There’s a fish stall by the third one.'],
+  orchard:['Orchard hand','The sea wind bends our trees sideways, but the fruit comes in sweet every year.'],
+  western:['Old sailor','When the tide goes out, you can see a white ring around each piling.'],
+  slipway:['Shipwright','Hear that plane at work? Just one more plank and the hull’s done.'],
+  saltRoad:['Salt worker','Pull your hat down low by the salt pans on a sunny day.'],
+  farms:['Villager','Round this bend you can see the village and the sea all in one go.'],
+  wall:['Stonemason','Steep here. Keep close to the stone wall, out of the wind.'],
+}:{
   auctions:['鱼行伙计','听见那头的铃没？头一筐鱼到了。'],
   promenade:['码头脚夫','脚下当心，缆绳泡过水，跟石头一个颜色。'],
   fishRow:['街坊','顺着这条路走，过了鱼市往坡上看，就是钟楼。'],
@@ -195,9 +208,9 @@ export function townsfolk(scene:Scene,assets:Models) {
     },0)
     const sample=route(stops,pace)
     const cycle=(load?34/30/1.2:1/1.42)/size
-    const [trade,words]=load==='catch'?['鱼贩','这筐鲱鱼还带着海水呢，借过，借过。']:
-      load==='apples'?['果农','西坡刚摘的苹果。上面这层可碰不得。']:
-      load==='pack'?['送货人','小店开门前，得先把这捆货送到。']:talk[lane]
+    const [trade,words]=load==='catch'?(en?['Fishmonger','These herring are still dripping seawater. Coming through!']:['鱼贩','这筐鲱鱼还带着海水呢，借过，借过。']):
+      load==='apples'?(en?['Apple grower','Fresh off the west slope. Mind the top layer, they bruise easily.']:['果农','西坡刚摘的苹果。上面这层可碰不得。']):
+      load==='pack'?(en?['Courier','I’ve got to get this bundle there before the shop opens.']:['送货人','小店开门前，得先把这捆货送到。']):talk[lane]
     const local={index,name:neighbours[index],trade,words}
     const head=part(body,'Head')
     const base=head.quaternion.clone()

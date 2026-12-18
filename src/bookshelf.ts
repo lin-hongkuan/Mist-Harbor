@@ -1,8 +1,18 @@
 import { cast,guest } from './cast.ts'
+import { en } from './locale.ts'
 import { chapterName,readingBlocks } from './words.ts'
 import './bookshelf.css'
 
-const crew:[keyof typeof cast,string,string][]=[
+const crew:[keyof typeof cast,string,string][]=en?[
+  ['dispatcher','Dispatcher','She keeps watch at the Old Salt Harbor radio desk. She knows every notch on the tide gauge.'],
+  ['engineer','Engineer','He tends the two pump houses and their shared controls. He always keeps a service tag pinned to his cuff.'],
+  ['boatswain','Deckhand','He works the lines and the linkages to both gates. He can tell how much strain a rope is under by the sound it makes.'],
+  ['skipper','Skipper','He knows the channel by heart, even in fog. Today he must get a father, a daughter and a medicine chest safely to East Cape.'],
+  ['medic','Medic','She checks the medical records at the shelter. Once she hands over the medicine chest, she must hurry along the high boardwalk to meet the boat.'],
+  ['father','Passenger','He waits with his daughter at the old harbor. Once aboard, he turns and reaches for her hand.'],
+  ['child','Passenger','She has a wristband of her own. The hospital is lost in the fog, but she keeps looking for the light on shore.'],
+  ['inlet_guard','Gatekeeper','He stays at the West Gate inlet, guarding the last barrier between the inner harbor and the sea.'],
+]:[
   ['dispatcher','调度','守着旧盐港电台。潮尺上每一道刻痕，她都认得。'],
   ['engineer','技师','照管两座泵房和共控台，总把保养签别在袖口。'],
   ['boatswain','船工','管缆绳和两道闸的连杆，听得出绳子吃了多少力。'],
@@ -27,17 +37,19 @@ export function bookshelf(input:unknown){
   function show(index:number,people=false){
     if(pages.open)offsets.set(profiles?-1:current,el('pageBody').scrollTop)
     current=index
+    pages.dataset.chapter=String(index)
     profiles=people
     text.replaceChildren()
-    el('folio').textContent=people?'旧盐港　/　人物志':chapterName(index)
-    el('pageTitle').textContent=people?'港口的人们':chapters[index].title
+    el('folio').textContent=people?(en?'Old Salt Harbor / Cast':'旧盐港　/　人物志'):chapterName(index)
+    el('pageTitle').textContent=people?(en?'People of the Harbor':'港口的人们'):chapters[index].title
     if(people){
       const roster=crew.map(([key,role,line])=>[cast[key],role,line])
-      roster.push([guest,'旅人','从渔行街出发的访客。你可以跟随这双脚，去港里听一听街坊们的故事。'])
+      roster.push(en?[guest,'Traveler','Your journey starts on Fishmongers’ Street. Walk the harbor in Wen Xia’s shoes and hear the neighbors’ stories.']:
+        [guest,'旅人','从渔行街出发的访客。你可以跟随这双脚，去港里听一听街坊们的故事。'])
       for(const [name,role,line] of roster){
         const card=document.createElement('section')
         const head=document.createElement('h3')
-        head.textContent=name+'　·　'+role
+        head.textContent=name+(en?' · ':'　·　')+role
         card.append(head,line)
         text.append(card)
       }
@@ -47,9 +59,9 @@ export function bookshelf(input:unknown){
       text.append(p)
     }
     prev.hidden=next.hidden=people
-    prev.textContent=index?'上一章':'回到封面'
-    next.textContent=index===chapters.length-1?'合上书页':'下一章'
-    flip.textContent=people?'阅读正文':'人物志'
+    prev.textContent=index?(en?'Previous':'上一章'):(en?'Cover':'回到封面')
+    next.textContent=index===chapters.length-1?(en?'Close':'合上书页'):(en?'Next':'下一章')
+    flip.textContent=people?(en?'Story':'阅读正文'):(en?'Cast':'人物志')
     if(!pages.open)pages.showModal()
     el('pageBody').scrollTop=offsets.get(people?-1:index)??0
     el('pageBody').focus({preventScroll:true})
@@ -66,5 +78,5 @@ export function bookshelf(input:unknown){
     if(e.key==='ArrowRight'&&current+1<chapters.length)show(current+1)
     if(e.key==='ArrowLeft'&&current>0)show(current-1)
   }
-  return {profiles:(chapter:number)=>show(chapter,true)}
+  return {show,profiles:(chapter:number)=>show(chapter,true)}
 }

@@ -1,3 +1,4 @@
+import { en } from './locale.ts'
 import { Mesh, Object3D, SkinnedMesh, AnimationMixer, LoopOnce, type AnimationAction } from 'three'
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
@@ -5,7 +6,7 @@ import type { Role } from './blocking.ts'
 
 export function part(object:Object3D, name:string) {
   const child=object.getObjectByName(name)
-  if (!child) throw new Error('缺少模型部件 · '+name)
+  if (!child) throw new Error((en ? 'Missing model part · ' : '缺少模型部件 · ')+name)
   return child
 }
 
@@ -29,7 +30,7 @@ async function readModel(name:string) {
     }
     return await reader.parseAsync(data.buffer,'')
   } catch (error) {
-    throw new Error('读取 '+name+'.glb 失败。请打开完整站点或单文件放映版。',{cause:error})
+    throw new Error(en ? `Could not load ${name}.glb. Open the complete site or the standalone player.` : '读取 '+name+'.glb 失败。请打开完整站点或单文件放映版。',{cause:error})
   }
 }
 
@@ -66,7 +67,7 @@ export async function models() {
       const names=control ? ['LeversWest','LeversEast'] : [name==='Idle' ? poseName(id) : name]
       const live=names.map(key=>{
         const action=actions.get(key)
-        if (!action) throw new Error('缺少骨骼动作 · '+key)
+        if (!action) throw new Error((en ? 'Missing character animation · ' : '缺少骨骼动作 · ')+key)
         return action
       })
       for (const action of active) if (!live.includes(action)) action.stop()
@@ -95,7 +96,7 @@ export type Models=Awaited<ReturnType<typeof models>>
 /** Lenses on repeated equipment must not share an animated material. */
 export function lens(object:Object3D, key:string) {
   const mesh=part(object,key)
-  if (!(mesh instanceof Mesh) || Array.isArray(mesh.material)) throw new Error('信号镜片无法区分 · '+key)
+  if (!(mesh instanceof Mesh) || Array.isArray(mesh.material)) throw new Error((en ? 'Cannot identify signal lens · ' : '信号镜片无法区分 · ')+key)
   mesh.material=mesh.material.clone()
   return (active:boolean, pilot=false) => {
     const color=active ? 0xbed5a2 : pilot ? 0x503226 : 0xc44920

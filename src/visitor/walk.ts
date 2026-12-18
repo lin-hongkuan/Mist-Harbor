@@ -4,6 +4,7 @@ import type { Models } from '../assets.ts'
 import { terrainHeight } from '../terrain.ts'
 import { walkingSurface } from './surface.ts'
 import { createVisitor } from './model.ts'
+import { place as localName } from '../places.ts'
 
 // Directions are horizontal look vectors. Elevated timber landings need
 // a deck datum because terrainHeight correctly returns seabed below them.
@@ -17,7 +18,7 @@ export const arrivals = [
   {name:'东岬医院',x:59.9,z:24.95,y:3.6,dx:1,dz:.02},
   {name:'北岸船厂',x:-304,z:-90.25,dx:-1,dz:.5},
   {name:'西坡村',x:-660,z:163.26,dx:-1,dz:-.18},
-]
+].map(spot=>({...spot,name:localName(spot.name)}))
 const {clamp,damp}=MathUtils
 const up=new Vector3(0,1,0)
 export function createWalk(scene:Scene,assets:Models) {
@@ -126,8 +127,15 @@ export function createWalk(scene:Scene,assets:Models) {
       const dist=(a.x-at.x)**2+(a.z-at.z)**2
       if(dist<min){min=dist;nearest=a}
     }
-    return {name:min>135**2?'岛上小径':nearest.name,eye,aim:target,fov:49}
+    return {name:min>135**2?localName('岛上小径'):nearest.name,eye,aim:target,fov:49}
   }
-  return {body,update,turn,zoom,arrive,place,stick,prepare:surface.prepare,nearby:undefined as Local|undefined,get blocked(){return blocked}}
+  function viewpoint(){return [...at.toArray(),orbit.radius,orbit.phi,orbit.theta]}
+  function restoreView([x,y,z,r,phi,theta]:number[]){
+    if(![x,y,z,r,phi,theta].every(Number.isFinite))return
+    orbit.set(clamp(r,2.35,9),clamp(phi,.29,1.72),theta)
+    length=orbit.radius
+    place(x,z,y)
+  }
+  return {body,update,turn,zoom,arrive,place,viewpoint,restoreView,stick,prepare:surface.prepare,nearby:undefined as Local|undefined,get blocked(){return blocked}}
 }
 export type Walk=ReturnType<typeof createWalk>

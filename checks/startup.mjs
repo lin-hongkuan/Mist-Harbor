@@ -10,6 +10,7 @@ const args=launcher.match(/--[\w-]+(?:=[\w-]+)?/g).filter(x=>!['--app','--user-d
 assert(args.includes('--use-angle=swiftshader'))
 const url=new URL('../dist/Mist-Harbor.html'+launcher.match(/\?renderer=[^"]+/)[0],import.meta.url)
 url.searchParams.set('inspect','1')
+url.searchParams.set('lang','zh')
 const dir=new URL('../.work/launch/',import.meta.url)
 await mkdir(dir,{recursive:true})
 const browser=await chromium.launch({channel:'chrome',chromiumSandbox:true,ignoreDefaultArgs:['--enable-unsafe-swiftshader'],args})

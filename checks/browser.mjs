@@ -10,6 +10,7 @@ const browser=await chromium.launch(process.env.CHROME_PATH ? {executablePath:pr
 const errors=[]
 const url=new URL(process.env.ASTRA_URL||new URL('dist/Mist-Harbor.html',root))
 url.searchParams.set('inspect','1')
+url.searchParams.set('lang','zh')
 const slow=process.env.REALTIME==='1'
 const width=1440
 const page=await browser.newPage({viewport:{width,height:900}})

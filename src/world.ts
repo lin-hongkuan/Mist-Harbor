@@ -1,3 +1,4 @@
+import { en } from './locale.ts'
 import * as T from 'three'
 import { createWaterworks } from './waterworks.ts'
 import { createLife } from './life.ts'
@@ -68,19 +69,19 @@ export type Quality='native'|'auto'|'fine'|'light'
 function checkBackend(gl:WebGL2RenderingContext){
   const info=gl.getExtension('WEBGL_debug_renderer_info')
   if(!info||!String(gl.getParameter(info.UNMASKED_RENDERER_WEBGL)).includes('SwiftShader')){
-    throw Error('未检测到 SwiftShader，已停止加载。请用随附的 CPU 启动器打开。')
+    throw Error((en ? 'SwiftShader was not detected. Use the included CPU launcher to open Mist Harbor.' : '未检测到 SwiftShader，已停止加载。请用随附的 CPU 启动器打开。'))
   }
 }
 export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=>void,progress:(message:string)=>void,software=false) {
   async function checkpoint(label:string){
     progress(label)
     await new Promise(requestAnimationFrame)
-    if(!gl||gl.isContextLost())throw Error('启动时图形连接中断，已停止加载。')
+    if(!gl||gl.isContextLost())throw Error((en ? 'The graphics connection was lost during startup. Loading stopped.' : '启动时图形连接中断，已停止加载。'))
   }
   // Only the offscreen world is multisampled. The final full-screen
   // triangle has no exposed edges and never needs a second MSAA buffer.
   const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,stencil:false})
-  if(!gl)throw Error('浏览器未提供 WebGL 2，未开始构建场景。')
+  if(!gl)throw Error((en ? 'The scene requires WebGL 2, which is unavailable in this browser.' : '浏览器未提供 WebGL 2，未开始构建场景。'))
   if(software)checkBackend(gl)
   const queue=drawQueue(gl)
   const renderer=new T.WebGLRenderer({canvas,context:gl,antialias:false,alpha:false,stencil:false})
@@ -93,20 +94,20 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   let stage=staging(film)
   const assets=await models()
   const sun=daylight(scene)
-  await checkpoint('测绘岸线与山地')
+  await checkpoint((en ? 'Mapping the coast and hills' : '测绘岸线与山地'))
   const trees=createTerrain(scene,await prepareIsland())
-  await checkpoint('准备海面和潮汐')
+  await checkpoint((en ? 'Preparing the sea and tides' : '准备海面和潮汐'))
   const weather=createWeather(scene,renderer,shore)
-  await checkpoint('铺设街道与栈桥')
+  await checkpoint((en ? 'Laying streets and boardwalks' : '铺设街道与栈桥'))
   const paths=createPaths(scene)
-  await checkpoint('布置鱼市和庭院')
+  await checkpoint((en ? 'Setting up the fish market and courtyards' : '布置鱼市和庭院'))
   createWaterworks(scene)
   createLife(scene)
-  await checkpoint('建造港镇')
+  await checkpoint((en ? 'Building the harbor town' : '建造港镇'))
   const buildings=createBuildings(scene)
-  await checkpoint('布置码头与泊位')
+  await checkpoint((en ? 'Setting up piers and berths' : '布置码头与泊位'))
   const docks=createWaterfront(scene)
-  await checkpoint('准备人物和船艇')
+  await checkpoint((en ? 'Preparing people and boats' : '准备人物和船艇'))
   const walk=createWalk(scene,assets)
   const machines=install(scene,assets)
   const players=ensemble(scene,assets)
@@ -116,9 +117,9 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   const occupants=Array.from({length:roles.length+1},()=>new T.Vector3(0,-100,0))
   paintScene(scene,occupants)
   const present=printPass(renderer)
-  await checkpoint('准备步行路线')
+  await checkpoint((en ? 'Preparing walking routes' : '准备步行路线'))
   await walk.prepare()
-  await checkpoint('编译光照材质')
+  await checkpoint((en ? 'Compiling lighting shaders' : '编译光照材质'))
   // Match the colour target without drawing any warm-up views. Upload
   // geometry only when a real camera or its shadow pass needs it.
   const warm=new T.WebGLRenderTarget(8,8,{samples:Math.min(4,renderer.capabilities.maxSamples),colorSpace:T.SRGBColorSpace})
@@ -127,7 +128,7 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   renderer.setRenderTarget(null)
   await shaders
   warm.dispose()
-  await checkpoint('准备首帧')
+  await checkpoint((en ? 'Preparing the opening shot' : '准备首帧'))
   scene.matrixWorldAutoUpdate=false
   let quality:Quality='native',level=0
   let lastWidth=0,lastHeight=0,lastRatio=0,sizePending=false
@@ -210,10 +211,10 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
     present(scene,camera.view,level===2)
   }
   async function firstFrame(frame:Frame,individual:boolean) {
-    await checkpoint('绘制首帧光影与水面倒影')
+    await checkpoint((en ? 'Rendering shadows and reflections' : '绘制首帧光影与水面倒影'))
     prepare(frame,0,individual)
     await queue.drain()
-    await checkpoint('绘制首帧场景')
+    await checkpoint((en ? 'Rendering the opening shot' : '绘制首帧场景'))
     present(scene,camera.view,level===2)
     await queue.drain()
   }

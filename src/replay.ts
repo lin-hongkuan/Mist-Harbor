@@ -1,3 +1,4 @@
+import { en } from './locale.ts'
 import type { Frame, Replay, Snapshot } from './replayTypes.ts'
 import { decode } from './trace/decode.ts'
 import { addItems, checkTravel, commit, readState } from './trace/snapshot.ts'
@@ -30,7 +31,7 @@ export function parseReplay(input: unknown): Replay {
   for (const event of journeys) {
     for (const trip of event.movements) {
       for (const subject of trip.transit) {
-        verify((busyUntil.get(subject) ?? 0) <= event.start + 1e-8, `${subject} 的移动时间重叠`)
+        verify((busyUntil.get(subject) ?? 0) <= event.start + 1e-8, (en ? `${subject} has overlapping movements` : `${subject} 的移动时间重叠`))
         busyUntil.set(subject, event.start + trip.duration)
       }
     }
@@ -61,7 +62,7 @@ export function parseReplay(input: unknown): Replay {
   for (const layer of ['items', 'cells', 'edges'] as const) {
     const keys = new Set([...Object.keys(current[layer]), ...Object.keys(expected[layer])])
     for (const id of keys) {
-      verify(matches(current[layer][id], expected[layer][id]), `${id} 的终态不符，请检查缺失的变更或章首快照`)
+      verify(matches(current[layer][id], expected[layer][id]), (en ? `${id} has a mismatched final state. Check for missing changes or opening snapshots` : `${id} 的终态不符，请检查缺失的变更或章首快照`))
     }
   }
 
@@ -82,8 +83,8 @@ export function parseReplay(input: unknown): Replay {
   }
 
   function sample(seconds: number, limit = events.length - 1): Frame {
-    verify(Number.isFinite(seconds), '请选择有效的回放时间')
-    verify(Number.isInteger(limit) && limit >= -1 && limit < events.length, '事件位置超出范围')
+    verify(Number.isFinite(seconds), (en ? 'Choose a valid replay time' : '请选择有效的回放时间'))
+    verify(Number.isInteger(limit) && limit >= -1 && limit < events.length, (en ? 'Event index out of range' : '事件位置超出范围'))
     const time = Math.min(duration, Math.max(origin, seconds))
     const eventIndex = Math.min(limit, events.findLastIndex(e => e.start <= time))
     const chapterIndex = events[eventIndex]?.chapterIndex ?? 0
