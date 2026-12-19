@@ -12,6 +12,7 @@ const labels:Record<string,string>={
   正上方俯瞰:'Overhead view',东岬礁脊:'East Cape Reef',东岬医院:'East Cape Hospital',医院病房:'Hospital Ward',东岬松林:'East Cape Pines',
   避难艇:'Evacuation Boat',医护:'Medic',技师:'Engineer',药箱:'Medicine Chest',外湾闸:'Outer Bay Gate',内港闸:'Inner Harbor Gate',共控台:'Pump Console',
   医院药柜:'Hospital Medicine Cabinet',乘客:'Passenger',水手:'Deckhand',船长:'Skipper',调度:'Dispatcher',值守:'Guard',
+  内港跳板:'Inner Harbor Gangway',船尾长椅:'Stern Bench',
   引航灯:'Beacon',避难乘客:'Evacuees',封航钟:'Harbor Closure Bell',后甲板:'Aft Deck',内侧泊道:'Inner Berth Channel',
   闸室水道:'Lock Channel',越线:'Crossing',外湾航道:'Outer Bay Channel',合拢:'Closing',双泵房:'Twin Pump House',
   沿岸高栈道:'High Coastal Walk',灯塔坡:'Lighthouse Hill',浮码头栈桥:'Pontoon Walkway',医院药房:'Hospital Pharmacy',

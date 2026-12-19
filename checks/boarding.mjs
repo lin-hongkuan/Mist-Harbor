@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
-import {Matrix4, Ray, Triangle, Vector3} from 'three'
+import {Matrix4, PerspectiveCamera, Ray, Triangle, Vector3} from 'three'
+import {direct} from '../src/director.ts'
 import {part} from '../src/assets.ts'
 import {anchor,deck} from '../src/blocking.ts'
 
@@ -37,6 +38,7 @@ function measuredDeck(assets){
 
 export function checkBoarding({replay,assets,cast,pose,rig,joint}){
   const floor=measuredDeck(assets)
+  const view=direct(replay),camera=new PerspectiveCamera(43,16/9,.035,2600)
   const passengers=['father','child'].map(id=>{
     const mesh=part(rig(id),'Role_'+id)
     const sole=[],seen=new Set(),p=mesh.geometry.attributes.position
@@ -53,9 +55,30 @@ export function checkBoarding({replay,assets,cast,pose,rig,joint}){
   const start=replay.events.find(e=>e.action==='board_person').start
   const stop=replay.events.find(e=>e.action==='disembark_person').start
   for(const [time,duration] of [[start,1.21],[stop,1.58]]){
-    const previous={},orders=new Set()
+    const previous={},orders=new Set(),cuts=[]
     for(let i=-1;i<=Math.ceil(duration*240);i++){
       const frame=pose(time+i/240)
+      // 逐帧检查电影镜头。切换机位时要保留两人的头脚，避免父女先后重叠。
+      if(i>=0){
+        const shot=view(frame,cast.locate,false)
+        if(cuts.at(-1)!==shot.name)cuts.push(shot.name)
+        if(['内港跳板','船尾长椅','医院浮码头'].includes(shot.name)){
+          camera.position.copy(shot.eye)
+          camera.lookAt(shot.aim)
+          camera.fov=shot.fov
+          camera.updateProjectionMatrix()
+          camera.updateMatrixWorld()
+          const heads=passengers.map(({id})=>{
+            for(const k of ['Head','FootL','FootR']){
+              const p=joint(id,k).project(camera)
+              assert.ok(Math.max(Math.abs(p.x),Math.abs(p.y))<.94&&Math.abs(p.z)<1,shot.name+' 人物出画 '+frame.time)
+            }
+            return joint(id,'Head').project(camera)
+          })
+          const [a,b]=heads
+          assert.ok(Math.hypot((a.x-b.x)*1280,(a.y-b.y)*720)>135,shot.name+' 头部重叠 '+frame.time)
+        }
+      }
       boat.copy(assets.boat.matrixWorld).invert()
       separation=Math.min(separation,cast.locate('father').distanceTo(cast.locate('child')))
       for(const {id,mesh,sole} of passengers){
@@ -65,7 +88,7 @@ export function checkBoarding({replay,assets,cast,pose,rig,joint}){
         previous[id]=pelvis
         if(root.z>1.79&&root.z<4.32){
           assert.ok(Math.abs(root.x+1.85)<.12,id+' 越过跳板边缘')
-          assert.equal(assets.partOfBoat('Gangway').rotation.x+0,0)
+          assert.ok(Math.abs(assets.partOfBoat('Gangway').rotation.x)<1e-7)
           orders.add(id)
         }
         let low=Infinity
@@ -79,6 +102,7 @@ export function checkBoarding({replay,assets,cast,pose,rig,joint}){
         samples++
       }
     }
+    assert.deepEqual(cuts,time===start?['内港码头','内港跳板','船尾长椅']:['医院浮码头','沿岸高栈道'])
     assert.deepEqual([...orders],time===start?['father','child']:['child','father'])
     for(const {id} of passengers){
       const end=time===start?assets.boat.localToWorld(new Vector3(...deck[id])):anchor('hospital_dock',id)

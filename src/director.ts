@@ -156,6 +156,7 @@ export function direct(replay:Replay) {
       passages,
       closing:events.find(e=>e.action==='close_gate'&&e.inputs.gate==='east_gate'),
       gangway:first('lower_gangway'),loaded:first('load_cargo_onto_boat'),
+      boarded:first('board_person'),landed:first('disembark_person'),
       valve:events.find(e=>e.action==='lower_water'&&e.end>e.start),
       receipt:first('place_cargo_in_hospital_cabinet'),departure:first('unmoor_boat'),
     }
@@ -174,7 +175,7 @@ export function direct(replay:Replay) {
     const lockShot=lock?.(frame,locate)
     if(lockShot)return lockShot
     const c=replay.chapters[chapter]
-    const {passages,closing,gangway,valve,receipt,departure,loaded}=chapters[chapter]
+    const {passages,closing,gangway,valve,receipt,departure,loaded,boarded,landed}=chapters[chapter]
     const sailing=passages.find(s=>s.start<=time&&time<s.end)
     const m=frame.movements[0]
     const elapsed=time-c.start
@@ -233,7 +234,19 @@ export function direct(replay:Replay) {
       if (time<gangway.start) return dolly(
         shot('内港码头',[-26.2,9.42,.2],[-45.6,3.57,12.8],43),
         shot('内港码头',[-29.2,8.49,1.5],[-45.6,3.68,12.9],40),elapsed/Math.max(.01,gangway.start-c.start))
-      if (m?.target_id==='medic') return focus('medic',locate,[-5.2,3.18,-2.91],1.13,'内港码头',36)
+      if (m?.target_id==='medic') {
+        // 提箱后跟着父女由右向左穿过跳板，再从船尾看两人转身落座。
+        const age=boarded?time-boarded.start:0
+        if(age>=.19&&m.to_cell==='wharf'&&frame.items.child?.holder.id==='evac_boat'){
+          if(age<.756)return dolly(
+            shot('内港跳板',[-51.1,5.12,11.29],[-45.86,3.06,12.39],38),
+            shot('内港跳板',[-50.52,4.36,10.63],[-46.62,2.99,9.08],40),(age-.19)/.566)
+          return dolly(
+            shot('船尾长椅',[-45.65,4.34,11.88],[-47.24,2.91,8.93],46),
+            shot('船尾长椅',[-46.15,4.05,10.4],[-47.76,3,7.89],44),(age-.756)/.454)
+        }
+        return focus('medic',locate,[-5.2,3.18,-2.91],1.13,'内港码头',36)
+      }
       const sweep=m?.target_id==='child' ? .54+.46*m.progress : (m?.progress??0)*.54
       return dolly(shot('候船棚',[-51.94,5.71,10.63],[-45.91,3.25,15.14],45),
         shot('候船棚',[-51,4,11],[-46,3,14.3],45),sweep)
@@ -247,10 +260,12 @@ export function direct(replay:Replay) {
       if (id==='engineer') return focus(id,locate,[3.25,2.79,4.58],1.04,
         m.to_cell==='west_pump_room'?'西泵房':'双泵房',40)
       if (m.path.includes('c12')) {
-        // Hold on the landing while the passengers step off. The medic
-        // takes the high path independently of the family and the case.
-        if(f<.105 && gangway && time>=gangway.start)
-          return shot('医院浮码头',[86,5.6,16],[74,2.8,25],37)
+        // 父女下船后接回医护的栈道镜头。浮码头与内港的行走方向相反。
+        const age=landed?time-landed.start:-1
+        if(age>=0&&age<1.575&&gangway&&time>=gangway.start&&frame.items.child?.holder.id==='hospital_dock')
+          return dolly(
+            shot('医院浮码头',[75.1,4.78,19.5],[77.32,2.02,23.85],43),
+            shot('医院浮码头',[69.9,4.45,20.3],[73.78,2.02,25.2],41),age/1.575)
         if(f<.315) return focus(id,locate,[5.5,4.31,-7.77],.95,'沿岸高栈道',37)
         if(f<.615) return focus(id,locate,[-3.4,2.44,-6.31],1.16,'崖侧栈道',38)
         if(f<.84) {
