@@ -6,6 +6,7 @@ import {checkEntrances} from './entrances.mjs'
 import {checkVergeDetails} from './vergeDetails.mjs'
 import {checkRails} from './rails.mjs'
 import {checkLandings} from './landings.mjs'
+import {checkTurns} from './turns.mjs'
 import {walkingSurface} from '../src/visitor/surface.ts'
 import {arrivals} from '../src/visitor/walk.ts'
 import {site} from '../src/site.ts'
@@ -89,6 +90,7 @@ for(const [name,path] of Object.entries(footpaths)){
   }
   for(let j=0;j<path.length;j++)both(name+' 横穿 '+j,[edges[0][j],edges[1][j]],{spacing:.036,profile:true})
 }
+checkTurns(both)
 for(const p of arrivals){
   const l=Math.hypot(p.dx,p.dz)
   trace(p.name,[[p.x,p.y??terrainHeight(p.x,p.z),p.z],[p.x+p.dx/l,0,p.z+p.dz/l]])

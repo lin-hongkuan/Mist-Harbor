@@ -23,7 +23,8 @@ export function shelterApproaches(b:Batch) {
   front[0]=along(front[0],front[1],.728)
   paved(b,front,width,stone)
 
-  const east=course(routes.c36.slice(1),width)
+  // 歇脚处沿下一段方向斜切，接齐转角内外侧。
+  const east=course([...routes.c36.slice(1),routes.c37[1]],width).slice(0,-1)
   east[0]=squareEnd(east[0],0)
   pavingStrips(b,east,stone)
 }

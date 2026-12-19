@@ -4,6 +4,7 @@ import { ground } from '../terrain.ts'
 import { footpaths as routes } from '../walk.ts'
 import { cliffEdge, towerEdge, towerSlope } from './highwalk.ts'
 import { shelterApproaches } from './shelter.ts'
+import { fanLanding, stoneCourt } from './landings.ts'
 import { along, course, flightRails, handrails, move, paved, pavingStrips, slab, type Strip } from './course.ts'
 
 const iron = 0x3a3935, timber = 0x483831, pipe = 0x4e4437
@@ -161,10 +162,13 @@ export function west(b:Batch) {
   pavingStrips(b,[{...door,point:(t,side=0,h=0)=>
     along([x-side,y+h,z],door.point(1,side,h),t)},...yard])
   paved(b,routes.c27.slice(0,5),1.74)
-  paved(b,routes.c28,1.81)
-  paved(b,routes.c29,1.69)
-  paved(b,routes.c31.slice(3),1.71)
-  paved(b,routes.c32,1.694)
+  // 屋后两条路同切一道斜口，走到干货仓前与另外两条支路共用一座石坪。
+  const alley=course([...routes.c28,routes.c29[1]],1.81).slice(0,-1)
+  const store=course([routes.c28.at(-2)!,...routes.c29],1.69).slice(1)
+  const rear=course(routes.c31.slice(3),1.71)
+  const east=course(routes.c32,1.694)
+  stoneCourt(b,cells.dry_store,[{path:store,end:1},{path:rear,end:1},{path:east,end:0}],1.27)
+  for(const path of [alley,store,rear,east])pavingStrips(b,path)
   const branch=routes.c33.slice()
   // 支路先借用桥头平台，在平台内起坡，避开斜穿主路的高边。
   branch[0]=move(along(branch[0],branch[1],.11),-.038)
@@ -178,13 +182,12 @@ export function west(b:Batch) {
 
 // c37、c39 的末段共用一条中线。石坪在栈道木板的外沿收口，
 // 另外两边分别贴住北坡的石路、看守屋台阶的末级。三处标高各不相同。
-function cliffFork(b:Batch) {
+function cliffFork(b:Batch,flights:Strip[]) {
   const half=.799
-  const flights=course(routes.c39,half*2).slice(0,-2)
   const toe=flights.at(-1)!
   const corner=toe.point(1,-half), end=toe.point(1,half)
   const start:XYZ=[corner[0]-2*half,corner[1],corner[2]]
-  const north=course([...routes.c37.slice(0,-2),along(start,corner,.5)],half*2)
+  const north=course([routes.c36.at(-2)!,...routes.c37.slice(0,-2),along(start,corner,.5)],half*2).slice(1)
   const last=north.pop()!
   const ramp:Strip={...last,point:(t,side=0,h=0)=>
     along(last.point(0,side,h),move(along(start,corner,.5+.5*side/half),h),t)}
@@ -195,34 +198,11 @@ function cliffFork(b:Batch) {
   const edge=(p:XYZ,q:XYZ,x:number)=>along(p,q,(x-p[0])/(q[0]-p[0]))
   const left=edge(west,joint,start[0]), right=edge(joint,east,end[0]+.05)
   fanLanding(b,joint,[left,start,corner,end,right])
-  return flights.slice(-2)
-}
-
-function fanLanding(b:Batch,joint:XYZ,ring:XYZ[]) {
-  const foot=(p:XYZ)=>move(p,-.416)
-  // 外边围成连续的石基。以木栈道的折点为扇心，灰缝只留在石坪内。
-  const inset=(p:XYZ,q:XYZ)=>along(p,q,.005/Math.hypot(p[0]-q[0],p[2]-q[2]))
-  for(let j=0;j<ring.length-1;j++) {
-    const a=ring[j],c=ring[j+1], tone=[0x796c59,0x827360,0x786954,0x726452][j]
-    const u=j?inset(a,c):a, v=j===ring.length-2?c:inset(c,a)
-    if(u!==a)b.face([joint,a,u],0x504637)
-    if(v!==c)b.face([joint,v,c],0x504637)
-    const at=(p:XYZ,t:number)=>along(joint,p,t)
-    b.face([joint,at(u,.463),at(v,.463)],[shade(tone,.91),tone,shade(tone,1.03)])
-    b.face([at(u,.463),at(u,.47),at(v,.47),at(v,.463)],0x504637)
-    b.face([at(u,.47),u,v,at(v,.47)],[tone,shade(tone,.94),tone,shade(tone,1.09)])
-  }
-  const border=[joint,...ring]
-  for(const [i,p] of border.entries()){
-    const q=border[(i+1)%border.length]
-    b.face([p,foot(p),foot(q),q],[0x756654,0x443b34,0x443b34,0x756654])
-  }
 }
 
 // 从最后一段梯的两条外边线延伸到桥边。在较短的一侧也留出平石，
 // 让末级的立面、压顶和栏杆不穿进木板。南侧与 R084 的平台共边。
-function towerStair(b:Batch,lamp:boolean) {
-  const strips=course(lamp?routes.c14:routes.c40,lamp?1.602:1.598).slice(0,-1)
+function towerStair(b:Batch,strips:Strip[],lamp:boolean) {
   const s=strips.at(-1)!
   const [west,joint,east]=towerEdge(lamp?-1:1)
   const slope=towerSlope()
@@ -238,19 +218,23 @@ function towerStair(b:Batch,lamp:boolean) {
   const right=hit(s.half,lamp?west:slope.point(0,slope.half))
   pavingStrips(b,strips,lamp?0x857864:0x746857)
   fanLanding(b,joint,[left,s.point(1,-s.half),s.point(1,s.half),right])
-  return strips
 }
 
 export function ridge(b:Batch) {
   shelterApproaches(b)
   const path=routes.c38.slice()
   path[0]=along(path[0],path[1],.728)
-  paved(b,path,1.598,0x746857)
-  const keeper=towerStair(b,false)
-  const west=cliffFork(b)
-  const lighthouse=towerStair(b,true)
+  const north=course(path,1.598)
+  const west=course(routes.c39,1.598).slice(0,-2)
+  const keeper=course(routes.c40,1.598).slice(0,-1)
+  const lighthouse=course(routes.c14,1.602).slice(0,-1)
+  stoneCourt(b,cells.beacon_keeper,[{path:north,end:1},{path:west,end:0},{path:keeper,end:0}],1.12)
+  pavingStrips(b,north,0x746857)
+  towerStair(b,keeper,false)
+  cliffFork(b,west)
+  towerStair(b,lighthouse,true)
   paved(b,routes.c55.slice(0,-3),1.604,0x786b59)
-  flightRails(b,west)
+  flightRails(b,west.slice(-2))
   flightRails(b,keeper.slice(1,2))
   flightRails(b,keeper.slice(-2))
   flightRails(b,lighthouse.slice(-1))
