@@ -76,6 +76,12 @@ export function createWalk(scene:Scene,assets:Models) {
     const x=at.x+dx,z=at.z+dz
     const height=surface.floor(x,z,at.y)
     if(!Number.isFinite(height))return false
+    // 侧移空间耗尽时沿身侧滑过。换落点或跳读后若已经靠得太近，仍准许离开。
+    const p=walk.nearby?.position
+    if(p&&Math.abs(p.y-height)<1.28){
+      const gap=(p.x-x)**2+(p.z-z)**2
+      if(gap<.59**2&&gap<(p.x-at.x)**2+(p.z-at.z)**2)return false
+    }
     at.set(x,height,z)
     return true
   }
@@ -153,7 +159,7 @@ export function createWalk(scene:Scene,assets:Models) {
   const walk={body,update,turn,zoom,arrive,place,viewpoint,restoreView,stick,prepare:surface.prepare,
     greet,stopGreeting:hello.reset,get greeting(){return hello.active},
     get reply(){return hello.active?{index:recipient,elapsed:hello.elapsed}:undefined},
-    support:surface.support,nearby:undefined as Local|undefined,get blocked(){return blocked}}
+    support:surface.support,floor:surface.floor,nearby:undefined as Local|undefined,get blocked(){return blocked}}
   return walk
 }
 export type Walk=ReturnType<typeof createWalk>

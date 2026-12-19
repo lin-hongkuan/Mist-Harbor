@@ -20,7 +20,7 @@ globalThis.document={
   },
 }
 const assets=await models().finally(()=>{delete globalThis.document})
-const {support}=await townSurface()
+const {support,floor}=await townSurface()
 const scene=new Scene(), cast=ensemble(scene,assets,support)
 const machines=install(scene,assets)
 const rig=id=>part(scene,'Role_'+id).parent
@@ -198,7 +198,7 @@ for (const id of ['medic','skipper']){
       sample()
   }
 }
-const town=new Scene(),update=townsfolk(town,assets),eye=new Vector3(-228,12,103)
+const town=new Scene(),update=townsfolk(town,assets,floor),eye=new Vector3(-228,12,103)
 const byName=new Map()
 for (const time of [0,.22,.43,.77,1.18,2.5,5.37,9.2,11.63,16.7,23.12,27,31.36,35.43,40.7,44]){
   for (const [x,z] of [[-230,103],[-300,-78],[-657,155]]) {
@@ -232,6 +232,25 @@ for(let n=0;n<=160;n++){
   }
 }
 assert.ok(spacing>.94,'岸街镇民穿过彼此')
+
+// 果农从渔行街迎面经过。旅人在路线两侧各站几处，留出果筐宽度并检查侧移连续。
+const guest=new Vector3(-169,5.21,85.85)
+const grower=town.getObjectByName('Town · fishRow / 12')
+let clearance=Infinity
+for(const offset of [0,.2,.45,.8,-.4,-.7,1.2,-1.2]){
+  guest.z=85.85+offset
+  let prior
+  for(let i=0;i<=94;i++){
+    update(.91+i*.01,guest,guest)
+    const p=grower.position
+    assert.ok(grower.visible&&Number.isFinite(floor(p.x,p.z,p.y)))
+    clearance=Math.min(clearance,guest.distanceTo(p))
+    if(prior)assert.ok(prior.distanceTo(p)<.12,'避让时突然横移')
+    prior=p.clone()
+  }
+}
+assert.ok(clearance>.84,'果筐碰到旅人')
+console.log('渔行街 8 处站位，果农与旅人中心最小间距',clearance.toFixed(3),'米。')
 
 // 保持电影定格，只有旅人和被招呼的镇民按交互时间活动。
 const walk=createWalk(new Scene(),assets),keys=new Set()
@@ -267,7 +286,9 @@ const visitor=createVisitor(new Scene(),assets,(x,z)=>stepHeight(x,z))
 const skin=visitor.body.getObjectByProperty('isSkinnedMesh',true)
 const pelvis=part(visitor.body,'Pelvis')
 const shoe=bottom(skin)
-let peak=0, errors=0, stepFrames=0
+const knees=['L','R'].map(s=>['Thigh','Shin','Foot'].map(name=>part(visitor.body,name+s)))
+const hipPoint=new Vector3(),axis=new Vector3(),bend=new Vector3()
+let peak=0, errors=0, stepFrames=0,folds=0
 for(const [fps,height,depth,tilt] of [[60,.17,.36,0],[47,.145,.41,0],[53,.161,.39,.21],[72,.14,.37,-.19]]){
   for(const dir of [-1,1]){
     stepHeight=(x,z)=>8+dir*height*Math.floor((z+x*tilt)/depth)
@@ -283,6 +304,12 @@ for(const [fps,height,depth,tilt] of [[60,.17,.36,0],[47,.145,.41,0],[53,.161,.3
         gap=Math.min(gap,world.y-stepHeight(world.x,world.z))
       }
       if(!(gap>-.002&&gap<.035))errors++
+      for(const [hip,knee,foot] of knees){
+        hip.getWorldPosition(hipPoint)
+        foot.getWorldPosition(axis).sub(hipPoint).normalize()
+        knee.getWorldPosition(bend).sub(hipPoint).projectOnPlane(axis)
+        if(bend.z<-.001)folds++
+      }
       const y=pelvis.getWorldPosition(world).y
       if(last!==undefined)peak=Math.max(peak,Math.abs(y-last))
       last=y
@@ -291,5 +318,6 @@ for(const [fps,height,depth,tilt] of [[60,.17,.36,0],[47,.145,.41,0],[53,.161,.3
   }
 }
 assert.equal(errors,0,'旅人台阶接触异常')
-assert.ok(peak<.11,'旅人在台阶上重心突变')
+assert.equal(folds,0,'膝盖反折')
+assert.ok(peak<.05,'旅人在台阶上重心突变')
 console.log(stepFrames,'次旅人上、下楼采样通过，骨盆每帧最大高度变化',(peak*100).toFixed(2),'厘米。')

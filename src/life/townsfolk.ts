@@ -7,6 +7,7 @@ import { terrainHeight } from '../terrain.ts'
 import { localGait } from './localGait.ts'
 import { bin } from './goods.ts'
 import { circuit, type Stop } from './circuit.ts'
+import type { WalkingSurface } from '../visitor/surface.ts'
 
 // 两座下水滑道横断船厂路。西段在造船棚前折返，东段沿两座滑道之间的路面巡回。
 const westSlip:Stop[]=[[-325,-88.15],[-330,-88.45,8,1.57],[-340,-88],
@@ -157,7 +158,7 @@ type Reply={index:number,elapsed:number}
 
 /** Unregistered extras only. Random access, pausing and reverse playback
  * reproduce the same exact stride, carrying pose and gaze at every time. */
-export function townsfolk(scene:Scene,assets:Models) {
+export function townsfolk(scene:Scene,assets:Models,floor?:WalkingSurface['floor']) {
   let closest:Local|undefined, rangeToGuest=0
   const patch=new PlaneGeometry(.94,.76).rotateX(-Math.PI*.5)
   const shade=new ShaderMaterial({
@@ -186,35 +187,52 @@ export function townsfolk(scene:Scene,assets:Models) {
     // 跟随广场石板和普通街道路面的铺装厚度，鞋底横跨石板间的窄缝。
     const lift=lane==='square'?.044:.049
     const inward=lane==='promenade'||lane==='western'?1:-1
+    const space=load?.88:.73
+    let passing=0, priorX=0, priorZ=0
     return (time:number,eye:Vector3,guest?:Vector3,reply?:Reply)=>{
       const clock=time*5+phase*duration
       const p=sample(clock)
       const dx=eye.x-p.x,dz=eye.z-p.z
       body.visible=dx*dx+dz*dz<135*135
       shadow.visible=false
-      if(!body.visible)return
+      if(!body.visible){passing=0;return}
       let x=p.x,z=p.z
       const h=terrainHeight(x,z)+lift
       const range=dx*dx+dz*dz+(eye.y-h)**2
       body.visible=h>0&&range<135*135
-      if(!body.visible)return
+      if(!body.visible){passing=0;return}
       // 每个人的短暂侧望、低头查看包裹都跟随回放时钟，靠近旅人时让位给招呼。
       const beat=clock*(.61+phase*.19)+index*2.4
       let look=(.08+.10*(1-p.weight))*Math.sin(beat)+.048*Math.sin(beat*1.71)
       let nod=.025*Math.sin(beat*.73)-(load?.105:.043)*MathUtils.smoothstep(Math.cos(beat*.56),.69,1)
       if(guest&&Math.abs(guest.y-h)<1.38){
         const dx=guest.x-x,dz=guest.z-z,d=Math.hypot(dx,dz)
-        if(d<rangeToGuest){
-          closest=local
-          rangeToGuest=d
-        }
+        if(d>=2.16||Math.hypot(dx-priorX,dz-priorZ)>.7)passing=0
+        priorX=dx
+        priorZ=dz
         if(d<2.8){
           const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw)
-          // 沿行进方向的同一侧避让，穿过中心线时不能瞬间横移两倍身宽。
-          const side=dx*sn+dz*cs
-          const shift=.76*(1-MathUtils.smoothstep(d,.56,1.86))*(1-MathUtils.smoothstep(Math.abs(side),.22,.84))
-          x+=shift*sn*inward
-          z+=shift*cs*inward
+          // 按旅人在行走线的哪一侧让路。擦肩前记住这次的选边，
+          // 免得脚步跨过中心线时来回换边。带筐者要给货物多留一点空间。
+          const side=dx*sn+dz*cs,forward=Math.abs(dx*cs-dz*sn)
+          const weight=(1-MathUtils.smoothstep(forward,.52,2.04))*(1-MathUtils.smoothstep(d,1.7,2.16))
+          if(weight>0&&(passing||Math.abs(side)<space)){
+            if(!passing)passing=Math.abs(side)<.025?inward:-Math.sign(side)
+            const delta=(sign:number)=>sign*MathUtils.clamp(space+side*sign,0,1.1)*weight
+            const clear=(move:number)=>{
+              if(!floor)return true
+              const a=x+move*sn,b=z+move*cs,base=terrainHeight(a,b)+lift
+              return Math.abs(floor(a,b,base)-base)<.115
+            }
+            let shift=delta(passing)
+            if(shift&&!clear(shift)){
+              const other=delta(-passing)
+              if(clear(other)){passing=-passing;shift=other}
+              else shift=0
+            }
+            x+=shift*sn
+            z+=shift*cs
+          }else passing=0
           const facing=Math.atan2(z-guest.z,guest.x-x)-p.yaw
           const greet=1-MathUtils.smoothstep(d,1.2,2.8)
           look=MathUtils.lerp(look,.54*Math.sin(facing),greet)
@@ -230,7 +248,9 @@ export function townsfolk(scene:Scene,assets:Models) {
           const bow=ease(elapsed,.32,.61)*(1-ease(elapsed,.61,.99))
           nod+=attention*(.055-.224*bow)
         }
-      }
+        const distance=Math.hypot(guest.x-x,guest.z-z)
+        if(distance<rangeToGuest){closest=local;rangeToGuest=distance}
+      }else passing=0
       body.position.set(x,x===p.x&&z===p.z?h:terrainHeight(x,z)+lift,z)
       body.rotation.y=p.yaw
       pose(p.cycles,clock,p.weight,look,nod)

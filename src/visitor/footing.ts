@@ -3,7 +3,7 @@ import { part } from '../assets.ts'
 import { shoeSoles } from '../footing.ts'
 import type { WalkingSurface } from './surface.ts'
 
-const {clamp,damp}=MathUtils
+const {clamp}=MathUtils
 const up=new Vector3(0,1,0)
 
 // 在绑定姿势记录鞋底，之后直接跟随脚骨。坡面修正只作用于旅人自己的骨架。
@@ -33,7 +33,8 @@ export function footing(body:Group,rig:Object3D,support:WalkingSurface['support'
     joint.quaternion.premultiply(delta)
     joint.updateMatrixWorld(true)
   }
-  let level=NaN
+  const previous=new Vector3()
+  let level=NaN,verticalSpeed=0
   return (dt:number,reset:boolean)=>{
     const ground=body.position.y
     const sample=(p:Vector3)=>{
@@ -87,22 +88,51 @@ export function footing(body:Group,rig:Object3D,support:WalkingSurface['support'
       const vertical=Math.sqrt(Math.max(0,span*span-(a.x-c.x)**2-(a.z-c.z)**2))
       reach=Math.min(reach,c.y+leg.lift+vertical-a.y)
     }
-    // 下台阶时以支撑腿可及的高度带动骨盆，上台阶时先屈膝再伸展。
-    const desired=ground+Math.max(-.2,reach)
-    level=reset||!Number.isFinite(level)?desired:damp(level,desired,26,dt)
+
+    // 按实际位移预读前方踏面。临界阻尼跟随匀速坡道时约滞后 2 / rate 秒，
+    // 在这个距离的前后各采一次，跨过阶沿时分两段转移重心。
+    const fresh=reset||!Number.isFinite(level)
+    direction.subVectors(body.position,previous).setY(0)
+    previous.copy(body.position)
+    const pace=fresh||dt<=0?0:direction.length()/dt
+    const rate=8+pace*3.2
+    direction.setLength(Math.min(.32,pace*Math.max(0,2/rate-dt*.5)))
+    const ahead=pace>0?(sample(from.copy(body.position).addScaledVector(direction,.5))
+      +sample(to.copy(body.position).addScaledVector(direction,1.5)))*.5:0
+    // 下楼先压低重心，上楼仍需给蹬地的后腿留出伸展余量。
+    const desired=ground+Math.max(-.2,reach)+Math.min(ahead,ahead*.5)
+    if(fresh){
+      level=desired
+      verticalSpeed=0
+    }else{
+      // 用临界阻尼的解析解保留竖直速度，帧间隔变化时无需拆分时间步。
+      const offset=level-desired, change=verticalSpeed+rate*offset
+      const decay=Math.exp(-rate*dt)
+      level=desired+(offset+change*dt)*decay
+      verticalSpeed=(verticalSpeed-rate*change*dt)*decay
+    }
     const shift=clamp(level-ground,-.25,.18)
     rig.position.y=shift/body.scale.y
     rig.updateMatrixWorld(true)
     for(const {hip,knee,ankle,a,b,c,rotation,lift,pads} of legs) {
       const thigh=a.distanceTo(b),shin=b.distanceTo(c)
+      // 先保留原动画的膝盖弯曲方向，稍后随髋踝轴旋转。若直接投影到
+      // 抬脚后的轴上，接近伸直的膝盖可能在上阶时翻到身后。
+      axis.subVectors(c,a).normalize()
+      bend.subVectors(b,a).projectOnPlane(axis)
+      if(bend.lengthSq()<.00001)bend.set(0,0,1).applyQuaternion(body.quaternion).projectOnPlane(axis)
       a.y+=shift
       b.y+=shift
       c.y+=lift
       direction.subVectors(c,a)
       // 下楼时重心还在上一级，脚踝可能需要退回几厘米才能够到。
       // 收短步幅后重新确认鞋跟没有被带回上一级台阶内部。
-      if(direction.length()>thigh+shin-.00001){
-        c.copy(a).add(direction.setLength(thigh+shin-.00001))
+      const span=thigh+shin-.00001, excess=direction.length()-span
+      if(excess>0){
+        const retreat=Math.min(.03,excess)
+        const down=direction.y
+        direction.setY(0).setLength(Math.max(0,direction.length()-retreat)).setY(down)
+        c.copy(a).add(direction.clampLength(0,span))
         let rise=0
         for(const {offset} of pads){
           edge.copy(offset).add(c)
@@ -111,12 +141,10 @@ export function footing(body:Group,rig:Object3D,support:WalkingSurface['support'
         c.y+=rise
         direction.subVectors(c,a)
       }
-      const d=clamp(direction.length(),Math.abs(thigh-shin)+.001,thigh+shin-.00001)
+      const d=clamp(direction.length(),Math.abs(thigh-shin)+.001,span)
       direction.normalize()
       const along=(thigh*thigh-shin*shin+d*d)/(2*d)
-      bend.subVectors(b,a)
-      bend.addScaledVector(direction,-bend.dot(direction))
-      if(bend.lengthSq()<.00001)bend.set(0,0,1).applyQuaternion(body.quaternion).projectOnPlane(direction)
+      bend.applyQuaternion(turn.setFromUnitVectors(axis,direction))
       bend.setLength(Math.sqrt(Math.max(0,thigh*thigh-along*along))).addScaledVector(direction,along)
       rotate(hip,turn.setFromUnitVectors(from.subVectors(b,a).normalize(),to.copy(bend).normalize()))
       b.setFromMatrixPosition(knee.matrixWorld)
