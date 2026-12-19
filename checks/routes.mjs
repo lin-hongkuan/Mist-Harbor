@@ -10,7 +10,7 @@ import {footpaths} from '../src/walk.ts'
 
 const surface=await townSurface()
 
-let samples=0
+let samples=0,maxStep=0
 const failures=[]
 function trace(name,path){
   let y=path[0][1]
@@ -24,6 +24,12 @@ function trace(name,path){
       if(!Number.isFinite(next)){
         failures.push([name,x,y,z].map(v=>typeof v==='string'?v:+v.toFixed(3)))
         return
+      }
+      // 起点只给出参考标高，从第二个落脚点开始比较实际支撑面。
+      if(j||i>1){
+        const step=Math.abs(next-y)
+        maxStep=Math.max(maxStep,step)
+        assert.ok(step<=.181,`${name} 在 (${x.toFixed(3)}, ${z.toFixed(3)}) 单步高差 ${step.toFixed(4)} 米`)
       }
       y=next
     }
@@ -71,6 +77,6 @@ assert.equal(trial.floor(-9,1,3),3)
 for(const [x,z,y] of [[-10,1,3],[-10,-1,3],[-9,-5,.8]])assert(Number.isNaN(trial.floor(x,z,y)))
 assert(trial.boom(new Vector3(-10,4.28,.72),new Vector3(-10,4.28,3))<.26)
 assert(trial.boom(new Vector3(-10,4.28,0),new Vector3(-10,4.28,-3))<.82)
-console.log(site.roads.length,'条道路，',Object.keys(footpaths).length,'条步道，',arrivals.length,'处落点，',samples,'次通行采样')
+console.log(site.roads.length,'条道路，',Object.keys(footpaths).length,'条步道，',arrivals.length,'处落点，',samples,'次通行采样，最大单步高差',maxStep.toFixed(4),'米')
 assert.deepEqual(failures,[])
 checkEntrances(surface)

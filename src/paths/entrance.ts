@@ -19,8 +19,10 @@ export function portal(p:Parcel,i:number) {
     p.kind==='church'?-.334*w:sheds.has(p.kind)||civic.has(p.kind)?0:
       (i%2===0?-1:1)*w*(.5-.5/n)
   const u=Math.sin(yaw), v=Math.cos(yaw)
+  // 住宅门阶给两侧各留出 40 厘米走线、23.5 厘米身体半径和扶手基座。
+  // 街树退界、路缘开口和实际踏面共用这个宽度。
   const width=sheds.has(p.kind)?Math.min(3.8,w*.43):civic.has(p.kind)?2.72:
-    p.kind==='shop'||p.kind==='inn'?1.55:1.288
+    p.kind==='shop'||p.kind==='inn'?1.55:old?1.288:1.508
   const face=p.kind==='church'?d*.303+1.87+.407:
     d*.5+(old||sheds.has(p.kind)||p.kind==='townhall'?.02:p.kind==='school'?.456:.415)
   const normal:XZ=[u,v]

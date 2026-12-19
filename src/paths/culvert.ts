@@ -49,7 +49,8 @@ export function culvert(b:Batch,r:Road,i:number) {
     const bank=(s:number,t=0)=>height(x+u*s-v*t,z+v*s+u*t)
     const a=bank(-run), c=bank(run), slope=Math.abs(c-a)/(2*run)
     const narrow=w<1.25, stairs=narrow&&slope>.23
-    const crown=slope>.22?.184:.418, base=stairs?.133:.068
+    // 踏石取每级中点标高，低岸第一块还会升高半级。
+    const crown=slope>.22?.184:.418, base=stairs?.108:.068
     const deck=(s:number,t:number,dy=0):XYZ=>{
       const k=s/run, chord=(a+c+(c-a)*k)*.5
       const cut=bank(s), fall=(bank(s,t)-cut)*k*k

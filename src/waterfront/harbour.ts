@@ -277,6 +277,8 @@ function slip(b:Batch,s:Strip) {
   }
   for(let u=.383;u<len;u+=.766) b.beam(atY(u,-r*.8,.068),atY(u,r*.8,.068),.154,tarWood)
   const bays=Math.ceil(crossing/.34)
+  // 横道铺板和钢轨之间留有伸缩缝，在缝下铺连续的承木，脚底不会跌到滑道底面。
+  if(bays)b.face([atY(0,-r,.164),atY(0,r,.164),atY(crossing,r,.164),atY(crossing,-r,.164)],tarWood)
   const rails=[-.327,-.226,.226,.327].map(f=>wide*f)
   const edges=[-r,...rails,r]
   for(let j=0;j<bays;j++){

@@ -60,8 +60,10 @@ export function checkEntrances(surface){
   let samples=0,maxStep=0,lines=0
   for(const {i,bay,y:doorY,start,route} of routes){
     // 旧街最窄 1.13 米，扣除扶手偏移、管半径和躯干半径，向扶手侧净余 23.6 厘米。
-    const width=i<=10?.22:.30
-    for(const side of [0,-width/2,width/2,-width,width]){
+    // 普通门阶每隔 10 厘米走一列，最外列要带着人物碰撞体绕过扶手。
+    const width=i<=10?.22:.40
+    for(const lane of [0,-1,1,-2,2,-3,3,-4,4]){
+      const side=width*lane/4
       const path=route(side)
       let y=start??terrainHeight(...path[0])
       lines++
@@ -78,7 +80,11 @@ export function checkEntrances(surface){
               errors.push({i,bay,side,reverse,k,j,x,z,y,support:surface.support(x,z,y)})
               break loop
             }
-            if(j||k>1)maxStep=Math.max(maxStep,Math.abs(h-y))
+            if(j||k>1){
+              const step=Math.abs(h-y)
+              maxStep=Math.max(maxStep,step)
+              assert.ok(step<=.181,`${i} 号门在 (${x.toFixed(3)}, ${z.toFixed(3)}) 单步高差 ${step.toFixed(4)} 米`)
+            }
             y=h
           }
         }

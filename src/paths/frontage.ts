@@ -67,6 +67,13 @@ function stairs(b:Batch,s:Strip,rail=0,ramp=false,curb=false) {
   for(let i=0;i<count;i++){
     const h=levels[i]
     const [a,c]=rim(i,ramp?start:h), [d,e]=rim(i+1,ramp?end+(curb?.042:0):h)
+    // 陡坡路缘两端的标高差可超过一整级。只修整末块石板朝街的低角，
+    // 保持内沿接缝和原有进深，石板不向车道延伸。
+    if(curb&&!ramp&&i===count-1){
+      const drop=Math.min(.18,run*(1-at(i))*.54)
+      d[1]=Math.max(d[1]-drop,Math.min(d[1],road(-w)+.146))
+      e[1]=Math.max(e[1]-drop,Math.min(e[1],road(w)+.146))
+    }
     const color=shade(0x86765f,.914+b.rng()*.132)
     const light=shade(color,1.099)
     b.face([a,c,e,d],[color,color,light,light])
@@ -147,7 +154,7 @@ function mouths(b:Batch,d:Door,i:number) {
   const start:XYZ=[at[0]+u*reach,at[1],at[2]+v*reach]
   if(i<8){
     const end:XYZ=i===4?level(-62.39,29.1):i===5?level(-51.48,29.87):
-      i===6?[-47.64,3.183,30.49]:level(-69.4,28.04)
+      i===6?[-47.64,3.151,30.49]:level(-69.4,28.04)
     const line=course([at,start,end],i===5?1.13:1.31)
     stairs(b,line[0],0,true)
     stairs(b,line[1],1,false,i!==6)
