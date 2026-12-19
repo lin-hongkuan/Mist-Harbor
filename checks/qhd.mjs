@@ -43,6 +43,29 @@ try{
   await dimensions(1440)
   assert.equal((await film()).mode,'cinematic')
   console.log('离线 Chrome 已按 QHD 原生像素输出。')
+  // 按 G 真实切换采样档位。画布的 CSS 大小不应随绘制缓冲区一起变化。
+  const paused=await film()
+  for(const [mode,name] of [['fine','精细'],['light','流畅'],['auto','自动平衡'],['native','原画质']]){
+    await press('g')
+    await page.locator('#popover button').filter({hasText:name}).click()
+    await page.waitForFunction(mode=>{
+      const {world}=window.harbor,c=document.querySelector('#sea')
+      if(world.quality!==mode||!world.queue.available())return false
+      return mode==='fine'?c.width>2560:mode==='light'?c.width<2560:c.width===2560
+    },mode)
+    const [width,height]=await page.evaluate(()=>{
+      const c=document.querySelector('#sea')
+      if(c.clientWidth!==2560||c.clientHeight!==1440)throw Error('画质切换改变了可视区域')
+      return [c.width,c.height]
+    })
+    assert.ok(Math.abs(width/height-16/9)<.002,'画面比例异常 '+name)
+    if(mode==='native'||mode==='auto')await dimensions(1440)
+    console.log(name,'绘制缓冲区',width,'×',height)
+  }
+  const restored=await film()
+  assert.equal(restored.time,paused.time)
+  assert.equal(restored.mode,paused.mode)
+  assert.deepEqual(restored.cargo,paused.cargo)
   // 输入和页面回调都经过真实控制器。按实际进度等候，不以固定帧率推算位移。
   await press('Digit6')
   await page.waitForFunction(()=>{
