@@ -54,7 +54,8 @@ export const footpaths: Record<string, XYZ[]> = {
   c17: link('c17','hospital_dock','hospital_court',ramp,apron),
   c18: link('c18','pharmacy_entry','pharmacy'),
   c24: link('c24','pharmacy','pharmacy_storage'),
-  c25: link('c25','pharmacy_entry','pharmacy_storage'),
+  // 两个房间斜对，沿门洞法线进出，转弯留在室内。
+  c25: link('c25','pharmacy_entry','pharmacy_storage',[65.9,3.6,36.96],[68.1,3.6,36.96]),
   c26: link('c26','control','dispatch_yard',[-60.2,3.05,20.3],[-60.2,3.05,24.41],
     [-60.5,3.05,25.8],[-59.68,3.05,26.92]),
   c27: link('c27','dispatch_yard','shelter',[-55.37,2.65,26.73],[-50.3,quay+.13,24.8],

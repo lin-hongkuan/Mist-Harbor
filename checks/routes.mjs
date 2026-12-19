@@ -18,11 +18,11 @@ const surface=await townSurface(scene=>{
 
 let samples=0,maxStep=0
 const failures=[]
-function trace(name,path){
+function trace(name,path,spacing=.078){
   let y=path[0][1]
   for(let i=1;i<path.length;i++){
     const [a,,b]=path[i-1],[c,,d]=path[i]
-    const n=Math.ceil(Math.hypot(a-c,b-d)/.078)
+    const n=Math.ceil(Math.hypot(a-c,b-d)/spacing)
     for(let j=i===1?0:1;j<=n;j++){
       const x=a+(c-a)*j/n,z=b+(d-b)*j/n
       samples++
@@ -41,9 +41,9 @@ function trace(name,path){
     }
   }
 }
-function both(id,path){
-  trace(id+' →',path)
-  trace(id+' ←',path.toReversed())
+function both(id,path,spacing){
+  trace(id+' →',path,spacing)
+  trace(id+' ←',path.toReversed(),spacing)
 }
 
 for(const road of site.roads){
@@ -71,7 +71,16 @@ for(const road of site.roads){
 // 电台前的上、下两条路线必须能在同一块石坪会合，再进入后街。
 both('南桥头至后街',[[-67.54,4.4,17.4],[-67.54,0,20.65],[-67.8,0,23.55],
   [-71.3,terrainHeight(-71.3,26.88),26.88]])
-for(const [name,line] of Object.entries(footpaths))both(name,line)
+// 在台阶、门槛和码头连接处，沿中心和左右两条平行线往返。
+// 用不同的步距覆盖窄缝，同时检查一次跨过接缝时的合计高差。
+for(const [name,path] of Object.entries(footpaths)){
+  const strips=course(path,1.6)
+  for(const side of [-.4,0,.4]){
+    const line=strips.map(s=>s.point(0,side))
+    line.push(strips.at(-1).point(1,side))
+    for(const spacing of [.078,.036])both(name+' 偏移 '+side+' 步距 '+spacing,line,spacing)
+  }
+}
 for(const p of arrivals){
   const l=Math.hypot(p.dx,p.dz)
   trace(p.name,[[p.x,p.y??terrainHeight(p.x,p.z),p.z],[p.x+p.dx/l,0,p.z+p.dz/l]])

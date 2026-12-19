@@ -46,9 +46,12 @@ function masonry(b:Batch,south:boolean) {
       x+=w
     }
   }
-  b.box(0,-.347,-.374,5.279,.348,.70,0x857865)
-  b.box(0,-.216,-depth*.5,2.918,.382,depth,0x71675c)
-  b.box(0,-.036,-depth*.5,2.918,.072,depth,0x847765)
+  // 南岸横梯贴着桥台上行。压顶石临水边不动，靠岸边退到梯段外。
+  const capDepth=south ? .55 : .70
+  b.box(0,-.347,-.024-capDepth/2,5.279,.348,capDepth,0x857865)
+  const width=south ? 2.92 : 2.918
+  b.box(0,-.216,-depth*.5,width,.382,depth,0x71675c)
+  b.box(0,-.036,-depth*.5,width,.072,depth,0x847765)
   // Tidal timber rub strips bolted to the stone jambs.
   for (const side of [-1,1]) {
     const x=side*spread

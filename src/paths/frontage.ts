@@ -2,6 +2,7 @@ import { BufferAttribute, type Scene } from 'three'
 import type { XZ, XYZ } from '../atlas.ts'
 import { ground, terrainHeight } from '../terrain.ts'
 import { site, type Parcel } from '../site.ts'
+import { footpaths } from '../walk.ts'
 import { Batch, shade } from '../paint.ts'
 import { along, course, move, type Strip } from './course.ts'
 import { civic, destination, hasEntrance, portal, sheds } from './entrance.ts'
@@ -76,7 +77,7 @@ class Stonework extends Batch {
 }
 
 // 整段石阶只有一层外皮，相邻踏步共用边，不在每级内部叠放两堵墙。
-function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false,previous?:XYZ) {
+function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false,previous?:XYZ,opening=0) {
   const {point:p,run,half:w,rise}=s
   const start=p(0)[1], end=start+rise
   const count=ramp?1:Math.max(1,Math.min(Math.floor(run/.218),Math.ceil(Math.abs(rise)/.163)))
@@ -144,7 +145,7 @@ function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false,previous?:XYZ) 
   // 连续梯段共用转角柱。六角底座须整圈坐在同一踏面上，末柱随路缘降坡。
   let first:XYZ|undefined,last=previous
   for(let i=previous?1:0;i<=posts;i++){
-    const u=i/posts
+    const u=(1-opening/run)*i/posts
     const index=Math.max(0,Math.min(count-1,Math.floor((u-landing)*count/(1-landing))))
     const a=at(index),c=at(index+1), margin=Math.min(.10/run,(c-a)/2)
     const t=Math.min(c-margin,Math.max(a+margin,u))
@@ -218,7 +219,14 @@ function mouths(b:Stonework,d:Door,i:number) {
       i===6?[-47.64,3.151,30.49]:level(-69.4,28.04)
     const line=course([at,start,end],i===5?1.13:1.31)
     stairs(b,line[0],0,true)
-    stairs(b,line[1],1,false,i!==6)
+    if(i===6){
+      // 末级与 c29 的路缘平行，收回斜穿步道的西角。
+      const s=line[1]
+      const [a,c]=footpaths.c29, dx=c[0]-a[0], dz=c[2]-a[2], run=Math.hypot(dx,dz)
+      const point=(t:number,side=0,h=0):XYZ=>along(s.point(0,side,h),
+        [end[0]+dx/run*side,end[1]+h,end[2]+dz/run*side],t)
+      stairs(b,{...s,point},1,false,false,undefined,.32)
+    }else stairs(b,line[1],1,false,true)
     return
   }
   const store=threshold(site.buildings[9],9).at[1]
@@ -234,7 +242,8 @@ function mouths(b:Stonework,d:Door,i:number) {
     const line=course([at,[west,store,lane+.59],[west,store,lane-.59],[west,3.39,31.065]],1.18)
     stairs(b,line[0],0,true)
     stairs(b,line[1])
-    const downhill=stairs(b,line[2],1)
+    // 收住最后两级的扶手，为斜穿梯脚的行人留出转身空间。
+    const downhill=stairs(b,line[2],1,false,false,undefined,.62)
     // 旧盐仓后檐伸出墙面，石廊内移，让贴近栏杆的行人也能通过。
     const east=threshold(site.buildings[10],10).at
     const walk=course([east,[-37.736,lower,40.91],[-42.31,lower,41.023],[-45.03,store,lane],[west+.59,store,lane]],1.18)

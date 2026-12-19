@@ -8,7 +8,7 @@ const tar = 0x332f2b, oak = 0x584534, rope = 0x655542, iron = 0x383432
 
 /** A few long hairlines run with the grain. The inner ends of the planks
  * are silvered with salt. Rain collects along the cliff-side stringer. */
-function decking(b: Batch, s: Strip) {
+function decking(b: Batch, s: Strip, landing: boolean) {
   const { point: p, rise, run, half: w } = s
   const steep = Math.abs(rise) > run * .335
   ribbon(b,s,steep ? .132 : .022,.118,tar)
@@ -19,7 +19,8 @@ function decking(b: Batch, s: Strip) {
     const end = j === count ? 1 : (j + b.rng()*.37 - .185) / count
     const q = end - .012 / run
     const base = shade(b.rng()<.174 ? 0x756555 : 0x72604e,.89+.19*b.rng())
-    const tip = w - .042 * b.rng(), tail = -w + .044 * b.rng()
+    // 侧巷接入的两段木板锯齐至同一条边，其余位置保留长短错落的板头。
+    const tip = w - b.rng() * (landing ? 0 : .042), tail = -w + .044 * b.rng()
     const dark = shade(base,.685), pale = shade(base,1.069)
     const corners = [p(start,tail),p(start,tip),p(q,tip),p(q,tail)]
     b.face(corners,[pale,dark,dark,base])
@@ -35,14 +36,14 @@ function decking(b: Batch, s: Strip) {
       const v = .45*start+.55*q
       const edge = p(v,tail+.124,.005)
       b.tube(move(edge,-.013),edge,.018,0x312e27,.014,5)
-      const off=.028/run
-      b.face([p(v-off,tail+.142,.004),p(v+off,tail+.159,.004),
-        p(v+.004/run,tail+.393,.004)],0x5b4432)
+      const off=.013/run
+      b.face([p(v-off,tail+.138,.004),p(v+off,tail+.14,.004),
+        p(v+.004/run,tail+.243,.004)],shade(base,.84))
     }
     if (b.rng() < .12) {
       const t = (start+q)*.5
-      b.face([p(t,tail,.006),p(t+.033/run,tail,.006),p(t,tail+.35,.006)],tar)
-      b.face([p(start,.21,.004),p(start,.436,.004),p(q,.739,.004),p(q,.31,.004)],0x514b41)
+      b.face([p(t,tail,.006),p(t+.014/run,tail,.006),p(t,tail+.17,.006)],shade(base,.68))
+      b.face([p(start,.21,.004),p(start,.236,.004),p(q,.329,.004),p(q,.31,.004)],shade(base,.87))
     }
     start = end
   }
@@ -92,7 +93,7 @@ function stringers(b: Batch, s: Strip, side: number) {
 
 /** Distinct profiles for fixed rail, worn edge stock and hanging lines.
  * Only the exposed face needs a full-length barrier. */
-function rail(b: Batch, s: Strip, i: number, stop: boolean) {
+function rail(b: Batch, s: Strip, i: number, stop: boolean, setback=0) {
   const { point: p, rise, run, half } = s
   const w = -half+.041
   const bays = Math.max(1,Math.round(run / 2.375))
@@ -102,8 +103,9 @@ function rail(b: Batch, s: Strip, i: number, stop: boolean) {
   const tension = steep ? .047 : .138
   const foot = (u: number) => p(u,w,-.319)
   const cap = (u: number) => p(u,w-.039,.974)
+  const span=(1-setback/run)/bays
   for (let k=0; k<=bays; k++) {
-    const u=k/bays, next=(k+1)/bays
+    const u=k*span, next=(k+1)*span
     if (k < bays || stop) {
       const tip = move(cap(u),.08 + .056*b.rng())
       b.tube(foot(u),tip,.071,tar,.056,5)
@@ -161,20 +163,27 @@ function seam(b:Batch,s:Strip) {
 }
 
 function viaduct(b: Batch, strips: Strip[], shortApproach = false) {
+  const fork=footpaths.c12.length+footpaths.c19.length-2
   for (const [i,s] of strips.entries()) {
-    decking(b,s)
+    decking(b,s,!shortApproach&&(i===fork-1||i===fork))
     for (const side of [-1,1]) stringers(b,s,side)
     if(!shortApproach || i>0) bent(b,s,0,i%3===2)
     if (s.run>4.32) bent(b,s,.52,false)
     const last = i === strips.length-1
     if (last) bent(b,s,1,false)
-    if (!shortApproach || i>0) rail(b,s,i,last)
+    // 往灯塔的坡道斜穿桥端。末柱连同扶手往前一段收，让出右手边的通道。
+    if (!shortApproach || i>0) rail(b,s,i,last,last&&!shortApproach?.384:0)
     if (!shortApproach && (i===3 || i===9 || i===14 || i===17)) seam(b,s)
   }
 }
 
-/** Joins are listed once. Keep the earth-side openings clear at the wind
- * shelter, keeper's house and the landings to the light and clinic. */
+// 保留相邻段的切线，石坪与桥面才能共用同一条斜接边。
+const width=2.22
+export function cliffEdge() {
+  const [,west,east]=course([...footpaths.c19.slice(-3),...footpaths.c13.slice(1,3)],width)
+  return [west.point(0,west.half),west.point(1,west.half),east.point(1,east.half)]
+}
+
 export function highwalk(b: Batch) {
   const line = [...footpaths.c12]
   for (const id of ['c19','c13','c20']) line.push(...footpaths[id].slice(1))
@@ -182,7 +191,7 @@ export function highwalk(b: Batch) {
   // The separate railing runs leave the lighthouse branch accessible.
   const joint=line.length-1
   const approach=footpaths.c11.at(-2)!
-  const strips=course([approach,...line,...footpaths.c15.slice(1,-1)],2.22).slice(1)
+  const strips=course([approach,...line,...footpaths.c15.slice(1,-1)],width).slice(1)
   viaduct(b,strips.slice(0,joint))
   viaduct(b,strips.slice(joint),true)
 

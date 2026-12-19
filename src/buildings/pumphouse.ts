@@ -106,6 +106,8 @@ function shedRoof(b:Batch,h:number) {
 export function pumpingGallery(scene:Scene) {
   const h=4.862
   const hall=building(scene,'Evaporator hall',plans.pumpHall,h)
+  // 两道检修门扣除左右木框后，各留约 1.30 米净宽。
+  const yardDoors:Bay[]=[[-5.2,1.407,0,2.522],[-2.75,1.413,0,2.522]]
   hall.staticWork('Conduits and pits',b=>{
     b.box(0,-.661,0,24,1.306,8.6,0x47413f)
     for(let i=0;i<12;i++) {
@@ -117,6 +119,8 @@ export function pumpingGallery(scene:Scene) {
       const x=-11.664+i*.665
       b.box(x,.004,2.221,.658,.012,1.45,shade(0x7a7467,.87+b.rng()*.176))
     }
+    // 石门槛压住院路斜接处的缝隙，随地坪保留，墙面隐去时也能落脚。
+    for(const [x,w] of yardDoors)b.box(-x,-.055,-4.25,w+.026,.14,.384,0x807563)
     for (const x of [-8,8]) filterPit(b,x)
     switchRack(b)
   })
@@ -141,8 +145,8 @@ export function pumpingGallery(scene:Scene) {
     }
   }))
   hall.screen('Yard wall','z',-4.3,b=>b.at(0,0,-4.3,Math.PI,()=>{
-    plaster(b,24,h,0x805947,[[-9.27,2.19,2.881,4.019,0],[-5.2,1.327,0,2.522],
-      [-2.75,1.333,0,2.522],[.03,2.811,3.086,4.234,.076],[6.345,2.43,2.677,4.082,0]],0x796c5e)
+    plaster(b,24,h,0x805947,[[-9.27,2.19,2.881,4.019,0],...yardDoors,
+      [.03,2.811,3.086,4.234,.076],[6.345,2.43,2.677,4.082,0]],0x796c5e)
     b.box(9.989,1.269,-.288,1.427,2.531,.311,0x553f37)
     b.box(10.096,.861,-.452,1.061,1.481,.19,coal)
     b.tube([10.009,2.257,-.473],[10.009,4.033,-.473],.195,iron)

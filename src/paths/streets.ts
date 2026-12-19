@@ -2,6 +2,8 @@ import { cells, type XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
 import { ground } from '../terrain.ts'
 import { footpaths as routes } from '../walk.ts'
+import { cliffEdge } from './highwalk.ts'
+import { shelterApproaches } from './shelter.ts'
 import { along, course, handrails, move, paved, pavingStrips, slab, type Strip } from './course.ts'
 
 const iron = 0x3a3935, timber = 0x483831, pipe = 0x4e4437
@@ -57,19 +59,35 @@ function pumpLanding(b:Batch,stair:Strip,exit:Strip) {
 }
 
 function bank(b: Batch) {
-  paved(b,routes.c01.slice(1,5),1.82,0x706353)
-  const south=routes.c02.slice(5,8), north=routes.c02.slice(11,-1)
-  paved(b,south,1.739,0x675d51)
+  // 码头和南桥台的接缝都沿南北方向。沿每条纵边延长或截短到
+  // 同一条缝，保留横向净宽，避免斜坡尽头一侧缺石、另一侧压上平台。
+  function meetPlatform(s:Strip):Strip {
+    const x=s.point(1)[0]
+    return {...s,point:(u,side=0,h=0)=>{
+      const a=s.point(0,side), c=s.point(1,side)
+      const p=s.point(u,side,h), dx=u*(x-c[0])
+      return [p[0]+dx,p[1],p[2]+dx*(c[2]-a[2])/(c[0]-a[0])]
+    }}
+  }
+  const [court,shore,quay]=course(routes.c01.slice(1,5),1.82)
+  pavingStrips(b,[court,shore,meetPlatform(quay)],0x706353)
+  const [lane,flight]=course(routes.c02.slice(5,8),1.739)
+  const approach=meetPlatform(flight)
+  pavingStrips(b,[lane,approach],0x675d51)
   // 北端转向泵房的石坪先接齐整幅梯脚，再向东转弯。
   // 若踏步也跟着斜接，西侧末两级和栏杆会伸进船厂路。
+  const north=routes.c02.slice(11,-1)
   const stair=course(north.slice(0,2),1.914)[0]
   const exit=course(north,1.914)[2]
   pavingStrips(b,[stair,exit],0x675d51)
   pumpLanding(b,stair,exit)
-  wall(b,course(south,1.822)[1],1,.263)
+  wall(b,{...approach,half:1.822/2},1,.263)
   wall(b,course(north.slice(0,2),1.953)[0],-1,.174)
   arch(b,-59.02,2.746,14.76,.487)
-  handrails(b,stair,Math.ceil(Math.abs(stair.rise)/.147),-1)
+  // 东侧末级进入泵房转弯区，末柱落在倒数第二级。西侧保留船厂路开口。
+  const n=Math.ceil(Math.abs(stair.rise)/.147)
+  handrails(b,{...stair,point:(u,side=0,h=0)=>
+    stair.point(side>0?Math.min(u,1-1.5/n):u,side,h)},n,-1)
 }
 
 function station(b:Batch) {
@@ -137,7 +155,11 @@ function yardGear(b:Batch,x:number,z:number,theta:number) {
 export function west(b:Batch) {
   bank(b)
   station(b)
-  paved(b,routes.c26.slice(3),1.63)
+  // 第一块石板平接电台后门门槛，转过墙角后再沿巷道斜接。
+  const [door,...yard]=course(routes.c26.slice(3),1.63)
+  const [x,y,z]=door.point(0)
+  pavingStrips(b,[{...door,point:(t,side=0,h=0)=>
+    along([x-side,y+h,z],door.point(1,side,h),t)},...yard])
   paved(b,routes.c27.slice(0,5),1.74)
   paved(b,routes.c28,1.81)
   paved(b,routes.c29,1.69)
@@ -151,19 +173,57 @@ export function west(b:Batch) {
   const entry=course([...routes.c11.slice(1),routes.c12[1]],2.22)
   pavingStrips(b,entry.slice(0,-1),0x7d705c)
   yardGear(b,-36.55,29.626,.312)
-  arch(b,-52.888,1.93,25.311,1.923)
+  arch(b,-53.206,ground(-53.206,24.79),24.79,.364)
+}
+
+// c37、c39 的末段共用一条中线。石坪在栈道木板的外沿收口，
+// 另外两边分别贴住北坡的石路、看守屋台阶的末级。三处标高各不相同。
+function cliffFork(b:Batch) {
+  const half=.799
+  const flights=course(routes.c39,half*2).slice(0,-2)
+  const toe=flights.at(-1)!
+  const corner=toe.point(1,-half), end=toe.point(1,half)
+  const start:XYZ=[corner[0]-2*half,corner[1],corner[2]]
+  const north=course([...routes.c37.slice(0,-2),along(start,corner,.5)],half*2)
+  const last=north.pop()!
+  const ramp:Strip={...last,point:(t,side=0,h=0)=>
+    along(last.point(0,side,h),move(along(start,corner,.5+.5*side/half),h),t)}
+  pavingStrips(b,[...north,ramp],0x746857)
+  pavingStrips(b,flights,0x746857)
+
+  const [west,joint,east]=cliffEdge()
+  const edge=(p:XYZ,q:XYZ,x:number)=>along(p,q,(x-p[0])/(q[0]-p[0]))
+  const left=edge(west,joint,start[0]), right=edge(joint,east,end[0]+.05)
+  const ring=[left,start,corner,end,right]
+  const foot=(p:XYZ)=>move(p,-.416)
+  // 外边围成连续的石基。以木栈道的折点为扇心，灰缝只留在石坪内。
+  const inset=(p:XYZ,q:XYZ)=>along(p,q,.005/Math.hypot(p[0]-q[0],p[2]-q[2]))
+  for(let j=0;j<ring.length-1;j++) {
+    const a=ring[j],c=ring[j+1], tone=[0x796c59,0x827360,0x786954,0x726452][j]
+    const u=j?inset(a,c):a, v=j===ring.length-2?c:inset(c,a)
+    if(u!==a)b.face([joint,a,u],0x504637)
+    if(v!==c)b.face([joint,v,c],0x504637)
+    const at=(p:XYZ,t:number)=>along(joint,p,t)
+    b.face([joint,at(u,.463),at(v,.463)],[shade(tone,.91),tone,shade(tone,1.03)])
+    b.face([at(u,.463),at(u,.47),at(v,.47),at(v,.463)],0x504637)
+    b.face([at(u,.47),u,v,at(v,.47)],[tone,shade(tone,.94),tone,shade(tone,1.09)])
+  }
+  const border=[joint,...ring]
+  for(const [i,p] of border.entries()){
+    const q=border[(i+1)%border.length]
+    b.face([p,foot(p),foot(q),q],[0x756654,0x443b34,0x443b34,0x756654])
+  }
 }
 
 export function ridge(b:Batch) {
-  for (const id of ['c34','c35','c36','c37','c38','c39','c40']) {
-    const line=routes[id]
-    const nearShelter=id==='c36'?1:0
-    const farShelter=id==='c34'||id==='c35'?-1:undefined
-    const nodes=line.slice(nearShelter,farShelter)
-    if (id==='c35'||id==='c38') nodes[0]=along(nodes[0],nodes[1],.728)
+  shelterApproaches(b)
+  for (const id of ['c38','c40']) {
+    const nodes=routes[id].slice()
+    if (id==='c38') nodes[0]=along(nodes[0],nodes[1],.728)
     if (id==='c40') nodes[nodes.length-1]=move(nodes[nodes.length-1],-.032)
     paved(b,nodes,1.598,0x746857)
   }
+  cliffFork(b)
   const lighthouse=routes.c14.slice()
   lighthouse[lighthouse.length-1]=move(lighthouse[lighthouse.length-1],-.014)
   paved(b,lighthouse,1.602,0x857864)

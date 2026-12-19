@@ -142,7 +142,8 @@ export function wireless(scene:Scene) {
   }))
   const ring=closureBell(frontage,pivot)
   hut.screen('Market gallery','z',d/2,b=>b.at(0,0,d/2,0,()=>{
-    plaster(b,w,h,0x8b7968,[[1.3,1.497,0,2.348],[-1.264,1.611,1.015,2.487,0]])
+    // 后门外的石路向东转，保留西侧门柱，把东侧门柱退到转弯外沿。
+    plaster(b,w,h,0x8b7968,[[1.42,1.737,0,2.348],[-1.264,1.611,1.015,2.487,0]])
   }))
   for(const s of [-1,1]) hut.screen('End '+s,'x',s*w/2,b=>b.at(s*w/2,0,0,s*Math.PI/2,()=>{
     plaster(b,d,h,0xad9174,[[-2.312,1.06,.896,2.314,0],[-.437,1.06,.896,2.314,s>0?.483:0],[2.353,1.012,.863,2.283,0]])
