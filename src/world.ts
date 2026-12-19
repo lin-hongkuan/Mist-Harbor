@@ -21,6 +21,7 @@ import type { Frame, Replay } from './replayTypes.ts'
 import LandWorker from './terrain/land.worker.ts?worker&inline'
 import type { SitePacket } from './terrain/packet.ts'
 import { drawQueue } from './drawQueue.ts'
+import { trimDistricts } from './visibility.ts'
 
 function prepareIsland() {
   return new Promise<SitePacket|undefined>(resolve=>{
@@ -116,6 +117,7 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   const camera=new Camera(canvas,film,players.locate,dirty,walk)
   const occupants=Array.from({length:roles.length+1},()=>new T.Vector3(0,-100,0))
   paintScene(scene,occupants)
+  trimDistricts(scene)
   const present=printPass(renderer)
   await checkpoint((en ? 'Preparing walking routes' : '准备步行路线'))
   await walk.prepare()
