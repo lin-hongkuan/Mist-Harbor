@@ -15,13 +15,13 @@ const ochre: Record<string,number> = {
 // field has a clipped diagonal corner. Rows without a tree may still be sown.
 const lines = site.roads.flatMap(r=>r.points.slice(1).map(([x,z],j)=>{
   const a=r.points[j], u=x-a[0], v=z-a[1]
-  return {x,z,u,v,len:u*u+v*v,limit:(r.width*.5+1.38)**2}
+  return {x,z,u,v,len:u*u+v*v,half:r.width*.5}
 }))
-function roadside(x:number,z:number) {
+function roadside(x:number,z:number,margin=1.38) {
   return lines.some(s=>{
     const a=s.x-x,b=s.z-z,k=Math.min(1,Math.max(0,(s.u*a+s.v*b)/s.len))
     const u=a-k*s.u,v=b-k*s.v
-    return u*u+v*v<s.limit
+    return u*u+v*v<(s.half+margin)**2
   })
 }
 
@@ -82,25 +82,65 @@ function rows(b:Batch,field:(typeof site.fields)[number]) {
       }
       const n=Math.ceil(delta/2.26)
       const tint=shade(vine?0x495032:0x63652f,.923+.148*b.rng())
-      let previous: XYZ|undefined, last: XYZ|undefined
+      const shadow=shade(tint,.69), sun=shade(tint,1.184)
+      // 两段共用整条截面。沿横坡调整叶缘，地表突然下凹处只细分相应一段。
+      function section(x:number,z:number,h:number) {
+        const y=terrainHeight(x,z)
+        const width=.448+.079*Math.sin(x*1.71+z*2.12)
+        const rise=terrainHeight(x-v*width,z+u*width)-y
+        const top:XYZ=[x,y+h,z],low:XYZ=[x,y-.219,z]
+        const edge:XYZ=[x-v*width,y+.82*h+.89*rise,z+u*width]
+        return {low,top,edge,h,rise}
+      }
+      type Section=ReturnType<typeof section>
+      function span(a:Section,c:Section) {
+        const x=(a.low[0]+c.low[0])*.5,z=(a.low[2]+c.low[2])*.5
+        if(Math.abs(a.low[0]-c.low[0])+Math.abs(a.low[2]-c.low[2])>.62 &&
+          Math.abs((a.low[1]+c.low[1])*.5+.219-terrainHeight(x,z))>.115){
+          const mid=section(x,z,(a.h+c.h)*.5)
+          span(a,mid)
+          span(mid,c)
+          return
+        }
+        b.face([a.low,a.top,c.top,c.low],[shadow,tint,tint,shadow])
+        b.face([a.top,a.edge,c.edge,c.top],[sun,tint,sun,sun])
+        b.face([a.edge,c.edge,c.low,a.low],[tint,tint,shadow,shadow])
+        // 少量葡萄新梢从叶缘探出，随本段坡度生长。
+        if(vine && Math.sin(x*4.2-z*1.3)>.41){
+          const tip:XYZ=[x-.36*v,(a.top[1]+c.top[1])*.5+.17,z+.36*u]
+          b.face([a.edge,c.edge,tip],[tint,tint,sun])
+          b.face([a.edge,a.top,tip],[tint,sun,sun])
+        }
+      }
+      const run=delta/n
+      // 两个半段分别留出垄宽和路肩，不让斜穿田角的道路夹在一对木桩之间。
+      const margin=Math.hypot(run*.25,.264)+.12
+      function canGrow(a:Section,c:Section) {
+        if(Math.abs(a.low[1]-c.low[1])>run || Math.max(Math.abs(a.rise),Math.abs(c.rise))>.68)return false
+        const x=a.low[0]-v*.264,z=a.low[2]+u*.264
+        return !roadside(x+u*run*.25,z+v*run*.25,margin) && !roadside(x+u*run*.75,z+v*run*.75,margin)
+      }
+      let prev:Section|undefined,open=false
       for(let r=0;r<=n;r++){
         const a=left+delta*r/n
         const x=a*u-k*v,z=a*v+k*u
-        const y=terrainHeight(x,z)
         const h=vine?.69+.38*b.rng():.18+.25*b.rng()
-        const top:XYZ=[x,y+h,z], low:XYZ=[x,y-.219,z]
-        if(vine&&r%3===0)b.tube(low,move(top,.115),.046,0x574430,.031,4)
-        if(previous&&last){
-          const edge:XYZ=[x-v*.473,y+h*.83,z+u*.473]
-          const back:XYZ=[previous[0]-v*.473,previous[1]-.113,previous[2]+u*.473]
-          const shadow=shade(tint,.69)
-          b.face([last,previous,top,low],[shadow,tint,tint,shadow])
-          b.face([previous,back,edge,top],shade(tint,1.184))
-          b.face([back,edge,low,last],[tint,tint,shadow,shadow])
+        const next=section(x,z,h)
+        // 只有整段及其侧缘均避开道路时才栽种，陡坎留作断垄。
+        const grow=prev && canGrow(prev,next)
+        if(vine&&r%3===0){
+          if(grow || !r && canGrow(next,section(x+u*run,z+v*run,h)))
+            b.tube(next.low,move(next.top,.115),.046,0x574430,.031,4)
+          else b.rng() // 被路口截掉的木桩仍保留后续地块的随机序列
         }
-        last=low
-        previous=top
+        if(prev && grow){
+          if(!open)b.face([prev.low,prev.edge,prev.top],[shadow,tint,tint])
+          span(prev,next)
+        }else if(prev && open)b.face([prev.low,prev.top,prev.edge],[shadow,tint,tint])
+        open=!!grow
+        prev=next
       }
+      if(prev && open)b.face([prev.low,prev.top,prev.edge],[shadow,tint,tint])
     }
   }
 }

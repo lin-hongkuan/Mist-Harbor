@@ -5,12 +5,19 @@ import {site} from '../src/site.ts'
 import {footpaths} from '../src/walk.ts'
 import {terrainHeight as height} from '../src/terrain.ts'
 import {Sectors} from '../src/terrain/stone.ts'
+import {cliffs,islands} from '../src/terrain/headlands.ts'
+import {arable} from '../src/paths/crops.ts'
 import {woodland} from '../src/terrain/windbreaks.ts'
 import {roots} from '../src/terrain/botany.ts'
 import {walkingSurface} from '../src/visitor/surface.ts'
 
 const scene=new Scene()
-const canopy=woodland(new Sectors(),height)
+// 与主场景保持同一生成顺序。零散石块与前面的海岬使用同一批次的随机序列。
+const patches=new Sectors()
+cliffs(patches)
+islands(patches)
+const starts=new Map(Array.from(patches.patches,([id,{brush}])=>[id,brush.index.length]))
+const canopy=woodland(patches,height)
 const update=canopy.add(scene)
 const visitor=walkingSurface(scene)
 await visitor.prepare()
@@ -106,3 +113,40 @@ for(const [x,y,z,tx,ty,tz] of [[-168,8.3,83,-177,9,94],[-120,65,127,-172,20,128]
 assert(count>0)
 assert(Object.values(failures).every(n=>n===0),'存在植被几何或碰撞异常，详见 examples')
 assert(p95<.04,'远景轮廓偏移超过树高 4%')
+
+// 查成品网格，覆盖农田、葡萄架、林下草丛和坡石。海岬本身与路基相接，略过原有面。
+const fields=new Scene()
+patches.add(fields,'Understory')
+arable(fields,{cover(){}})
+const lanes=segments.filter(s=>s.id.startsWith('R'))
+const point=new Vector3(),other=new Vector3()
+let edges=0,above=0
+for(const m of fields.children){
+  const crop=m.name.startsWith('Agricultural terraces')
+  if(!crop&&!m.name.startsWith('Understory'))continue
+  const g=m.geometry,p=g.attributes.position,ix=g.index.array
+  const start=crop?0:starts.get(Number(m.name.split(' · ').at(-1)))??0
+  g.computeBoundingSphere()
+  const {center,radius}=g.boundingSphere
+  const local=lanes.filter(s=>s.gap(center.x,center.z)<=radius)
+  for(let k=start;k<ix.length;k++){
+    point.fromBufferAttribute(p,ix[k])
+    const {x,y,z}=point
+    if(y>height(x,z)){
+      if(local.some(s=>s.gap(x,z)<0))assert.fail(m.name+' 侵入道路 '+[x,y,z])
+      above++
+      continue
+    }
+    // 田垄的两端都入土时，中间仍可能架空。林下的叶片允许破土而出。
+    if(!crop)continue
+    other.fromBufferAttribute(p,ix[k%3===2?k-2:k+1])
+    if(other.y>height(other.x,other.z)||other.distanceTo(point)<.1)continue
+    for(let j=1;j<20;j++){
+      v.lerpVectors(point,other,j/20)
+      if(v.y>height(v.x,v.z)+.001)assert.fail(m.name+' 底边离地 '+v.toArray())
+    }
+    edges++
+  }
+}
+assert(edges>0&&above>0)
+console.log(edges,'条农田底边贴地，未发现农作物、林下植被或碎石侵入路面。')

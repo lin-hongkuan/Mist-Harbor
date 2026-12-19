@@ -32,9 +32,24 @@ function room(x:number,z:number,radius:number) {
 }
 
 // A cluster of low, split rocks with a strip of lichen on the exposed face.
-function outcrop(b:Batch,[x,y,z]:XYZ,r:number) {
+function outcrop(b:Batch,[x,y,z]:XYZ,r:number,height:Surface) {
   const a:XYZ=[x-r,y-.29*r,z-.41*r], c:XYZ=[x+r,y-.27*r,z+.51*r]
   const d:XYZ=[x-.4*r,y-.3*r,z+.76*r], e:XYZ=[x+.68*r,y-.29*r,z-.71*r]
+  // 碎石底面敞开，四个底角都要埋入坡面。跨过断崖的石块直接留空。
+  const rim=[a,d,c,e]
+  for(const p of rim){
+    const floor=height(p[0],p[2])
+    if(y-floor>r*.91)return
+    p[1]=Math.min(p[1],floor-.19*r)
+  }
+  // 凹坡的两端都入土时，中间仍可能跨空。
+  for(let i=0;i<4;i++){
+    const p=rim[i],q=rim[(i+1)%4]
+    for(const t of [.25,.5,.75]){
+      const floor=height(p[0]+t*(q[0]-p[0]),p[2]+t*(q[2]-p[2]))
+      if(floor<p[1]+t*(q[1]-p[1])+.08*r)return
+    }
+  }
   const l:XYZ=[x-.51*r,y+.35*r,z+.18*r], m:XYZ=[x+.27*r,y+.56*r,z-.23*r]
   const o:XYZ=[x+.35*r,y+.43*r,z+.32*r]
   b.face([a,l,d],0x494237)
@@ -95,7 +110,7 @@ export function woodland(sectors:Sectors,height:Surface) {
       const floor=height(u,v)
       if(floor<.54 || Math.abs(floor-y)>.89*dist)continue
       const base:XYZ=[u,floor-.08,v]
-      if(i===0 || i===2)outcrop(b,base,r*(.49+.55*b.rng()))
+      if(i===0 || i===2)outcrop(b,base,r*(.49+.55*b.rng()),height)
       else if(i===1 && b.rng()>.34)shrub(b,base,r*(.71+.72*b.rng()))
       else grass(b,base,r*(.43+.34*b.rng()))
     }
