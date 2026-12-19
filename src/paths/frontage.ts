@@ -1,9 +1,9 @@
-import type { Scene } from 'three'
+import { BufferAttribute, type Scene } from 'three'
 import type { XZ, XYZ } from '../atlas.ts'
 import { ground, terrainHeight } from '../terrain.ts'
 import { site, type Parcel } from '../site.ts'
 import { Batch, shade } from '../paint.ts'
-import { along, course, type Strip } from './course.ts'
+import { along, course, move, type Strip } from './course.ts'
 import { civic, destination, hasEntrance, portal, sheds } from './entrance.ts'
 
 type Door = { at:XYZ, normal:XZ, width:number, plot:Parcel }
@@ -25,8 +25,58 @@ export function street({at:[x,,z],normal}:Door):XYZ {
   return level(q.x,q.z)
 }
 
+// 两列分别记录顺墙距离和离顶落差。相邻踏步共享水平灰缝，
+// 高差只影响压顶石。踏面、栏杆和门廊保留原有材质。
+class Stonework extends Batch {
+  private courseData:number[]=[]
+
+  wall(a:XYZ,c:XYZ,d:XYZ,e:XYZ){
+    const dx=c[0]-a[0],dz=c[2]-a[2],length=Math.hypot(dx,dz)
+    const u=(a[0]*dx+a[2]*dz)/length
+    while(this.courseData.length<this.cursor/3*2)this.courseData.push(0,-1)
+    this.courseData.push(u,0,u+length,0,u+length,c[1]-d[1],u,a[1]-e[1])
+    this.face([a,c,d,e],[0x786854,0x786854,0x50473c,0x50473c])
+  }
+
+  override mesh(name:string){
+    const mesh=super.mesh(name)
+    const data=new Float32Array(mesh.geometry.attributes.position.count*2).fill(-1)
+    data.set(this.courseData)
+    mesh.geometry.setAttribute('bond',new BufferAttribute(data,2))
+    const mat=mesh.material, paint=mat.onBeforeCompile
+    mat.customProgramCacheKey=()=>'salt/steps'
+    mat.onBeforeCompile=(program,renderer)=>{
+      paint.call(mat,program,renderer)
+      program.vertexShader='attribute vec2 bond; varying vec2 vBond;\n'+program.vertexShader
+        .replace('#include <begin_vertex>','#include <begin_vertex>\n vBond=bond;')
+      program.fragmentShader='varying vec2 vBond;\n'+program.fragmentShader.replace('#include <color_fragment>',`
+        #include <color_fragment>
+        if(vBond.y>=0.) {
+          vec2 uv=vec2(vBond.x,vHarbor.y);
+          vec2 pitch=vec2(.581,.222);
+          vec2 fw=max(fwidth(uv),vec2(.001));
+          float close=1.-smoothstep(.14,.76,max(fw.x/pitch.x,fw.y/pitch.y));
+          vec2 xy=uv/pitch;
+          xy.x+=mod(floor(xy.y),2.)*.5;
+          float grain=fract(52.982*fract(dot(floor(xy),vec2(.06711056,.00583715))));
+          vec2 joint=(.5-abs(fract(xy)-.5))*pitch;
+          vec2 edges=1.-smoothstep(vec2(0.),vec2(.016)+fw*.55,joint);
+          float mortar=max(edges.x,edges.y);
+          float lip=(1.-smoothstep(.006,.032,joint.y))*(1.-mortar);
+          float blocks=1.+(grain-.5)*.305-.43*mortar+.13*lip*sign(.5-fract(xy.y));
+          float blur=.004+.5*fwidth(vBond.y);
+          float cap=1.-smoothstep(.096-blur,.096+blur,vBond.y);
+          float bevel=1.-smoothstep(0.,.016+blur,abs(vBond.y-.096));
+          float value=mix(blocks,1.27,cap)-.36*bevel;
+          diffuseColor.rgb*=mix(1.,value,close);
+        }`)
+    }
+    return mesh
+  }
+}
+
 // 整段石阶只有一层外皮，相邻踏步共用边，不在每级内部叠放两堵墙。
-function stairs(b:Batch,s:Strip,rail=0,ramp=false,curb=false) {
+function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false) {
   const {point:p,run,half:w,rise}=s
   const start=p(0)[1], end=start+rise
   const count=ramp?1:Math.max(1,Math.min(Math.floor(run/.218),Math.ceil(Math.abs(rise)/.163)))
@@ -63,7 +113,6 @@ function stairs(b:Batch,s:Strip,rail=0,ramp=false,curb=false) {
     floor=Math.min(floor,terrainHeight(x,z)-.16)
   }
   const foot=([x,,z]:XYZ):XYZ=>[x,floor,z]
-  const cheek=(a:XYZ,c:XYZ,d:XYZ,e:XYZ)=>b.face([a,c,d,e],[0x685949,0x685949,0x473e36,0x473e36])
   for(let i=0;i<count;i++){
     const h=levels[i]
     const [a,c]=rim(i,ramp?start:h), [d,e]=rim(i+1,ramp?end+(curb?.042:0):h)
@@ -77,14 +126,14 @@ function stairs(b:Batch,s:Strip,rail=0,ramp=false,curb=false) {
     const color=shade(0x86765f,.914+b.rng()*.132)
     const light=shade(color,1.099)
     b.face([a,c,e,d],[color,color,light,light])
-    cheek(a,d,foot(d),foot(a))
-    cheek(e,c,foot(c),foot(e))
-    if(!i)cheek(c,a,foot(a),foot(c))
+    b.wall(a,d,foot(d),foot(a))
+    b.wall(e,c,foot(c),foot(e))
+    if(!i)b.wall(c,a,foot(a),foot(c))
     else if(Math.abs(levels[i-1]-h)>.0001){
       const [left,right]=rim(i,levels[i-1])
-      cheek(left,right,c,a)
+      b.face([left,right,c,a],[0x685949,0x685949,0x473e36,0x473e36])
     }
-    if(i===count-1)cheek(d,e,foot(e),foot(d))
+    if(i===count-1)b.wall(d,e,foot(e),foot(d))
   }
   if(!rail)return
   const pos=(t:number,h:number)=>{
@@ -99,7 +148,12 @@ function stairs(b:Batch,s:Strip,rail=0,ramp=false,curb=false) {
     const t=.07/run+(1-.14/run)*i/posts
     const top=pos(t,.899)
     b.tube(pos(t,-.086),top,.026,0x403d39,.024,5)
-    if(last)b.tube(last,top,.031,0x423b33,.03,5)
+    b.tube(pos(t,-.043),pos(t,.079),.052,0x423c35,.042,6)
+    b.tube(pos(t,.84),pos(t,.873),.036,0xa37d4f,.037,7)
+    if(last){
+      b.tube(last,top,.031,0x423b33,.03,5)
+      if(Math.abs(rise)>.68)b.tube(move(last,-.456),move(top,-.456),.017,0x423e39,.017,5)
+    }
     last=top
   }
 }
@@ -148,7 +202,7 @@ function civicStair(b:Batch,p:Parcel,scene:Scene) {
 }
 
 /** 后排三户共用一道石廊，沿旧仓西墙下至 c29，避开东侧山体。 */
-function mouths(b:Batch,d:Door,i:number) {
+function mouths(b:Stonework,d:Door,i:number) {
   const {at,normal:[u,v]}=d
   const reach=i===5?1.49:i===6?.43:.62
   const start:XYZ=[at[0]+u*reach,at[1],at[2]+v*reach]
@@ -198,13 +252,13 @@ function clear(d:Door,q:XYZ) {
 
 export function doorsteps(scene:Scene) {
   const gaps:XYZ[]=[]
-  const batches=new Map<number,Batch>()
+  const batches=new Map<number,Stonework>()
   for(const [index,p] of site.buildings.entries()){
     if((index<4||index>=11)&&!hasEntrance(p,index))continue
     const d=threshold(p,index)
     const key=Math.floor(p.x/179)*128+Math.floor(p.z/179)
     let b=batches.get(key)
-    if(!b){b=new Batch(381+index);batches.set(key,b)}
+    if(!b){b=new Stonework(381+index);batches.set(key,b)}
     if(index<11){mouths(b,d,index);continue}
     if(p.kind==='townhall'){civicStair(b,p,scene);continue}
     const q=street(d)

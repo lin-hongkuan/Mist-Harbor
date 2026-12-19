@@ -32,9 +32,15 @@ function infill(b: Batch, l:number, r:number, low:number, high:number, outside:n
   }
   // Irregular exposed salt crust, just above the splash line.
   if (low===0 && r-l > .55 && b.rng() < .6) {
-    const x = l + (r-l)*.318, h = Math.min(d,.348) * (.57 + .69*b.rng())
-    b.face([[l,.051,.009],[r,.065,.009],[x,h,.009]], [shade(outside,.44),shade(outside,.52),shade(outside,.73)])
-    b.face([[l,.051,.009],[x,h,.009],[l,h+.123,.009]], shade(outside,.57))
+    // 盐渍沿墙基连成起伏的短带，限制在窗台以下，不留下尖三角。
+    const h=Math.min(d,.348)*(.57+.69*b.rng()), n=Math.min(14,Math.ceil((r-l)/.42))
+    const lip=(x:number)=>Math.min(d,h*(.78+.16*Math.sin(4.17*x+h)+.13*Math.sin(10.23*x)))
+    const tint=(y:number)=>shade(outside,.46+.70*y)
+    for(let i=0;i<n;i++){
+      const a=l+(r-l)*i/n,c=l+(r-l)*(i+1)/n,ya=lip(a),yc=lip(c)
+      b.face([[a,0,.006],[c,0,.006],[c,yc,.006],[a,ya,.006]],
+        [shade(outside,.47),shade(outside,.47),tint(yc),tint(ya)])
+    }
   }
 }
 

@@ -42,6 +42,48 @@ function landing(b:Batch, w:number, y:number) {
   for(const s of [-1,1]) b.box(s*w/2,y+.876,.344,.043,.04,.693,coal)
 }
 
+// 门扇收在原有门框内。库门用穿带、斜撑和双把手，住户用腰枋和上亮窗。
+function saltDoor(b:Batch,w:number,h:number,i:number,shed:boolean) {
+  const wood=shed?0x635349:[0x435957,0x64524b,0x4b535c,0x445450][i%4]
+  const trim=shade(wood,.80), brass=0xb68b53
+  const span=w-.112, planks=shed?12:6
+  b.box(0,h*.5,-.116,w-.038,h,.071,0x302c2b)
+  for(let k=0;k<planks;k++){
+    const x=span*((k+.5)/planks-.5)
+    b.box(x,h*.5,-.074,span/planks-.009,h-.051,.022,shade(wood,.957+.065*Math.sin(k*2.31+i)))
+  }
+  const pull=(x:number,y:number)=>{
+    b.box(x,y,-.056,.079,.205,.021,0x393635)
+    for(const s of [-1,1])b.tube([x,y+s*.069,-.051],[x,y+s*.069,-.015],.017,brass,.014,7)
+    b.tube([x,y-.078,-.014],[x,y+.078,-.014],.015,brass,.015,7)
+  }
+  if(shed){
+    for(const side of [-1,1]){
+      b.beam([side*.864,.169,-.048],[side*.035,h-.172,-.048],.074,fir)
+      for(const y of [.171,h-.167]){
+        b.box(side*span*.25,y,-.035,span*.5,.122,.066,trim)
+        b.box(side*(span*.5-.245),y,-.001,.51,.057,.018,coal)
+        for(const t of [.118,.439])b.box(side*(span*.5-t),y,.012,.024,.024,.017,iron)
+      }
+      pull(side*.135,1.052)
+    }
+    b.box(0,h*.5,-.035,.083,h,.088,pitch)
+    return
+  }
+  for(const side of [-1,1])b.box(side*(span*.5-.047),h*.5,-.056,.094,h-.046,.037,trim)
+  for(const y of [.122,1.127,h-.109])b.box(0,y,-.055,span-.174,.145,.039,trim)
+  if(i%3!==0){
+    const l=span*.5-.101
+    b.face([[-l,1.202,-.052],[l,1.202,-.052],[l,h-.18,-.052],[-l,h-.18,-.052]],
+      [0x292f39,0x343e44,0x78868a,0x64757a])
+    b.box(0,1.55,-.046,.034,.722,.03,trim)
+    b.box(0,1.564,-.047,2*l,.035,.029,trim)
+  }
+  b.box(0,.818,-.055,.265,.082,.026,brass)
+  b.box(0,.809,-.039,.212,.024,.012,0x302b2a)
+  pull(span*.5-.052,1.017)
+}
+
 /** Frontage faces local +Z. Width and depth are the finished wall faces.
  * Set the origin at the pavement. A deeper footing seats a house on a cut. */
 export function terraceHouse(b:Batch,w:number,d:number,variant:number,base=1.8) {
@@ -70,19 +112,15 @@ export function terraceHouse(b:Batch,w:number,d:number,variant:number,base=1.8) 
       b.at(0,rise,0,0,()=>plaster(b,w,h-rise,color,
         front.filter(p=>p[2]>=2.56).map(([x,width,s,t,v])=>[x,width,s-rise,t-rise,v])))
     } else plaster(b,w,h,color,front)
-    b.box(dx,i===11?2.167:doorH*.5,-.116,doorW-.038,i===11?2.221:doorH,.071,i%2===0?0x423232:0x424744)
-    b.box(dx+.32,i===11?2.11:1.07,-.072,.044,.08,.059,0x856847)
-    if (shed) {
-      for(const side of [-1,1]) b.beam([dx+side*.866,i===11?1.151:.151,-.046],[dx,doorH-.168,-.046],.081,fir)
-      b.box(dx,i===11?2.174:doorH*.5,-.035,.083,i===11?2.26:doorH,.088,pitch)
-      if (i===11) {
-        b.box(dx,3.481,.62,.147,.176,1.241,pitch)
-        b.tube([dx,2.329,1.19],[dx,3.467,1.19],.017,coal)
-      }
+    b.at(dx,i===11?1.0565:0,-.023,0,()=>saltDoor(b,doorW,i===11?2.221:doorH,i,shed))
+    if (i===11) {
+      b.box(dx,3.481,.62,.147,.176,1.241,pitch)
+      b.tube([dx,2.329,1.19],[dx,3.467,1.19],.017,coal)
     }
     if (i===4||i===0) landing(b,w*.837,i===4?2.956:3.31)
     if (i===2||i===6||i===9) shutter(b,w*.242+.407,1.045,1.237,1)
-    spall(b,-w*.288,.25,.517,.617,shade(color,.793))
+    const pier=w*.5+dx-doorW*.5
+    if(pier>.23)spall(b,-w*.5+pier*.5,.25,Math.min(.68,pier*.86),.617,shade(color,.793))
     if (i===2||i===3||i===6) {
       b.at(dx,2.638,.503,0,()=>leanTo(b,doorW+.735,1.018,.178,-.193,0x625548))
       for(const s of [-1,1]) b.beam([dx+s*.74,2.193,.039],[dx+s*.74,2.52,.693],.046,pitch)

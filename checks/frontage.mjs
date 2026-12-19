@@ -5,6 +5,7 @@ import { site } from '../src/site.ts'
 import { terrainHeight } from '../src/terrain.ts'
 import { approach } from '../src/paths/entrance.ts'
 import { doorsteps, threshold } from '../src/paths/frontage.ts'
+import { quarter } from '../src/buildings/quarter.ts'
 
 const scene=new Scene()
 const gaps=doorsteps(scene)
@@ -118,4 +119,24 @@ const u=Math.sin(angle),v=Math.cos(angle)
 for(const side of [-2.7,0,2.7]){
   walk(20,[6.18,11.94].map(d=>[hall.x+v*side+u*d,hall.z-u*side+v*d]))
 }
-console.log({entrances:gaps.length+old.length+1,triangles,samples,maxRise,minClear})
+
+// 七户门洞下半部不应有墙面剥落的彩片。门槛在墙面前 2 厘米。
+const terraces=new Scene()
+quarter(terraces)
+const salt=terraces.getObjectByName('Salt terraces').geometry
+for(let i=4;i<=10;i++){
+  const {at:[x,y,z],normal:[u,v]}=threshold(site.buildings[i],i)
+  const half=i===6||i===9?.94:.435
+  let fragments=0,leaf=0
+  const point=new Vector3()
+  for(let j=0;j<salt.attributes.position.count;j++){
+    point.fromBufferAttribute(salt.attributes.position,j)
+    const dx=point.x-x,dz=point.z-z,depth=u*dx+v*dz+.02
+    if(Math.abs(dx*v-dz*u)>half||point.y-y<.115||point.y-y>.96)continue
+    if(depth>.004&&depth<.028)fragments++
+    if(depth<0&&depth>-.16)leaf++
+  }
+  assert(leaf>0,'旧盐街缺门扇 '+i)
+  assert.equal(fragments,0,'旧盐街门洞前有浮片 '+i)
+}
+console.log({entrances:gaps.length+old.length+1,saltDoors:old.length,triangles,samples,maxRise,minClear})
