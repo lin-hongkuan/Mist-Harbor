@@ -4,32 +4,35 @@ import { BufferGeometry, Color, MathUtils, Mesh, PlaneGeometry, ShaderMaterial, 
 import { type Models, part } from '../assets.ts'
 import { Batch } from '../paint.ts'
 import { terrainHeight } from '../terrain.ts'
+import { localGait } from './localGait.ts'
 import { bin } from './goods.ts'
+import { circuit, type Stop } from './circuit.ts'
 
-// Local routines run on the replay clock. The last two coordinates of a
-// stop give a rest in walking seconds and the bearing of a shop or neighbour.
-// Each route is a circuit, including the return journey on the other pavement.
-type Stop=[x:number,z:number,rest?:number,face?:number]
+// 两座下水滑道横断船厂路。西段在造船棚前折返，东段沿两座滑道之间的路面巡回。
+const westSlip:Stop[]=[[-325,-88.15],[-330,-88.45,8,1.57],[-340,-88],
+  [-353.3,-82.31],[-353.05,-80.79],[-349,-81.55],[-339.64,-85.67],[-325,-85.74],[-323.73,-86.92]]
 const circuits={
   auctions:[[-226,81.7],[-244,82.3],[-251,82.8],[-265,82.2,4,1.57],[-276,81.8],
     [-278.2,82.1],[-278.4,83.4],[-276,83.65],[-261,84,7,-1.57],[-246,84.4],[-226,83.4],[-224,82.3]],
   promenade:[[-221,81.9],[-205,77],[-186,72.9],[-168,65.1,5,1.12],[-159,61.6],
     [-141,52.8],[-133,51.4],[-140,54.3],[-160,63.9],[-187,74.9],[-205,79],[-217,82.73]],
-  fishRow:[[-173,86.52],[-187.6,92.63],[-194.4,94.29],[-197,95.74],[-217.4,104.4],[-224,105.2,3,1.6],
-    [-238,106.35],[-252,107.9],[-270,105.7],[-276,106],[-275,107.23],[-254,110],
-    [-246,109.2,4,-1.57],[-218,106.87],[-200,99.55],[-191.8,96.1],[-188,94.26],
-    [-184,92.16],[-171.45,87.66],[-158.8,81.9],[-153.32,77],[-159,80.31]],
+  // 鱼行街在钟楼北阶和横街路口收窄。两股人流都要给阶脚和路边的车让出位置。
+  fishRow:[[-168.8,84.9],[-188,93.15],[-217.4,104.55],[-224,105.2,3,1.6],
+    [-238,106.35],[-254,107.9],[-270,105.95],[-275.8,105.7],[-276,106.85],
+    [-260,109],[-257,109.1],[-254.4,108.46],[-251,109.18],[-246,108.95,4,-1.57],
+    [-244,108.05],[-238.4,107.36],[-233,107.86],[-217,106.41],[-188,94.85],
+    [-158,81.86],[-154.1,79],[-154.8,78.08],[-159,80.5]],
   square:[[-247,115.5],[-247,119.5,6,3.14],[-246.5,123.18],[-242,124.73],
     [-239.2,123.8],[-238,122.39,5,.05],[-237,118],[-238.32,115.33],[-242.4,115.29]],
-  bellLane:[[-222,126.7],[-206.5,121.5],[-199.4,119.28],[-190,114.05],[-177,110.45],[-162.3,105.1],
-    [-148,97.37],[-143,97.48],[-161.7,107],[-182,114.45],[-193,118.7,4,-1.58],[-202,121.8],[-220.5,127.9]],
+  bellLane:[[-222,126.7],[-206.5,121.5],[-199.4,119.1],[-190,115.6],[-177,110.75],[-162.3,105.1],
+    [-148,97.84],[-143.65,95.68],[-143,97.04],[-161.7,107],[-182,114.45],[-193,118.7,4,-1.58],[-202,121.8],[-220.5,127.9]],
   orchard:[[-189,143.48],[-215,149.92],[-226,152.25],[-256,154.69],[-282,154.1],
     [-301,150.7,6,-1.57],[-308,150.5],[-299,153.18],[-280,156.1],[-257,156.6],
     [-226,153.9],[-192,146.8],[-182,141.54],[-180,139.1,4,-1.32]],
-  western:[[-283,82.8],[-306,78.42],[-314,76.72],[-340,76.43],[-361,69.6],[-373,57.4],
-    [-373.47,54.81],[-361,67.58],[-341,74.47],[-314,74.69],[-287,80],[-282,81,5,1.4]],
-  slipway:[[-247,-98],[-273,-102.8],[-311,-89],[-330,-88.45,8,1.57],[-340,-88],
-    [-354,-81],[-349,-81.55],[-339.64,-85],[-313,-85.36],[-274,-99.15],[-251,-96.82]],
+  western:[[-283,82.8],[-306,78.42],[-314,76.72],[-340,76.43],[-361,69.6],[-372.6,59.2],
+    [-374.6,57.28],[-373.65,56.3],[-361,67.58],[-341,74.47],[-314,74.69],[-287,80],[-282,81.28,5,1.4]],
+  slipway:[[-277,-101.1],[-302,-92.13],[-303.6,-90.35],[-302,-89.67,5,2.8],
+    [-277,-98.44],[-275.94,-99.82]],
   saltRoad:[[-133,-57.6],[-153.6,-74],[-179,-83.5],[-204,-96.65],[-228,-97.6],
     [-234,-96.16],[-204,-93.53],[-179,-80.6],[-154,-71.05],[-135,-54.9,6,.7]],
   farms:[[-607,148.67],[-638.8,166.1],[-682.8,158.03],[-706,141.16],[-716,134.05],
@@ -99,11 +102,18 @@ function overdye(mesh:SkinnedMesh,base:number,tone:number) {
 function goods(kind:NonNullable<Routine[6]>) {
   const b=new Batch(414)
   if(kind==='pack') {
-    b.box(0,0,0,.445,.386,.625,0x927049)
-    for(const z of [-.19,.19])b.box(0,0,z,.451,.391,.034,0x423934)
+    // 箱身收窄让出袖口。底托一直伸到双手指节，和货筐共用承托高度。
+    b.box(0,.001,0,.445,.364,.612,0x927049)
+    b.box(0,-.188,0,.454,.035,.647,0x60452e)
+    b.box(0,.184,0,.451,.026,.62,0xa98758)
+    for(const z of [-.19,.19]){
+      b.box(0,-.004,z,.461,.407,.034,0x423934)
+      b.box(-.233,.054,z,.016,.046,.055,0xac8953)
+      b.box(-.242,.054,z,.005,.026,.037,0x4e3b2e)
+    }
     b.box(.229,.03,0,.013,.136,.187,0xc9bfa2)
   }else{
-    b.at(0,-.206,0,Math.PI/2,()=>bin(b,kind==='catch',.297))
+    b.at(0,-.1995,0,Math.PI/2,()=>bin(b,kind==='catch',.297))
     if(kind==='apples')for(let i=0;i<4;i++)for(let j=0;j<6;j++){
       const x=(i-1.5)*.102,z=(j-2.5)*.108
       const y=.095+.036*b.rng()
@@ -111,47 +121,10 @@ function goods(kind:NonNullable<Routine[6]>) {
     }
   }
   const box=b.mesh('Local goods')
+  // 手指的蒙皮顶点在挂点下方约 20 厘米，预留约 2 毫米的指腹接触量。
+  box.position.y=.0055
   if(kind!=='pack')box.scale.set(.86,1,.86)
   return box
-}
-
-const mix=MathUtils.lerp
-const turn=(a:number,b:number,k:number)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*k
-function route(stops:Stop[],pace:number) {
-  const heading=stops.map(([x,z],i)=>{
-    const q=stops[(i+1)%stops.length]
-    return Math.atan2(z-q[1],q[0]-x)
-  })
-  let duration=0,length=0
-  const legs=stops.map(([x,z,rest=0,face],i)=>{
-    const [u,v]=stops[(i+1)%stops.length]
-    const span=Math.hypot(u-x,v-z),seconds=span/pace
-    const start=duration, distance=length
-    const yaw=heading[i], prior=heading[(i+stops.length-1)%stops.length], next=heading[(i+1)%stops.length]
-    duration+=rest+seconds
-    length+=span
-    return {x,z,u,v,face,rest,start,distance,seconds,span,yaw,prior,next,stop:duration,
-      braking:!!stops[(i+1)%stops.length][2]}
-  })
-  const pose={x:0,z:0,yaw:0,walking:false,distance:0}
-  return (elapsed:number)=>{
-    const t=elapsed%duration
-    const l=legs.find(s=>s.stop>t)!
-    const k=t-l.start-l.rest
-    const p=Math.max(0,k/l.seconds)
-    pose.x=mix(l.x,l.u,p)
-    pose.z=mix(l.z,l.v,p)
-    pose.walking=k>=0
-    pose.distance=l.distance+p*l.span
-    if(k<0) {
-      pose.yaw=turn(l.prior,l.face??l.prior,MathUtils.smoothstep(k+l.rest,0,.62))
-      pose.yaw=turn(pose.yaw,l.yaw,MathUtils.smoothstep(k,-.65,0))
-    }else{
-      pose.yaw=l.rest?l.yaw:turn(l.prior,l.yaw,MathUtils.smoothstep(k,-.41,.41))
-      if(!l.braking)pose.yaw=turn(pose.yaw,l.next,MathUtils.smoothstep(k-l.seconds,-.41,.41))
-    }
-    return pose
-  }
 }
 
 const talk=en?{
@@ -192,7 +165,8 @@ export function townsfolk(scene:Scene,assets:Models) {
     fragmentShader:'varying vec2 st;void main(){gl_FragColor=vec4(.042,.055,.065,.39*(1.-smoothstep(.015,.99,dot(st,st))));}',
   })
   const cast=shifts.map(([lane,role,dye,size,pace,phase,load],index)=>{
-    const {body,animate,socket}=assets.actor(role)
+    const actor=assets.actor(role)
+    const {body,socket}=actor
     const mesh=part(body,'Role_'+role) as SkinnedMesh
     overdye(mesh,coats[role],dye)
     body.name='Town · '+lane+' / '+index
@@ -201,63 +175,62 @@ export function townsfolk(scene:Scene,assets:Models) {
     const shadow=new Mesh(patch,shade)
     shadow.userData.keepMaterial=true
     scene.add(body,shadow)
-    const stops:Stop[]=circuits[lane]
-    const duration=stops.reduce((total,[x,z,wait],i)=>{
-      const next=stops[(i+1)%stops.length]
-      return total+Math.hypot(x-next[0],z-next[1])/pace+(wait??0)
-    },0)
-    const sample=route(stops,pace)
-    const cycle=(load?34/30/1.2:1/1.42)/size
+    const stops=lane==='slipway'&&load?westSlip:circuits[lane]
+    const {sample,duration}=circuit(stops,pace,(load?1.2:1.42)*size)
     const [trade,words]=load==='catch'?(en?['Fishmonger','These herring are still dripping seawater. Coming through!']:['鱼贩','这筐鲱鱼还带着海水呢，借过，借过。']):
       load==='apples'?(en?['Apple grower','Fresh off the west slope. Mind the top layer, they bruise easily.']:['果农','西坡刚摘的苹果。上面这层可碰不得。']):
       load==='pack'?(en?['Courier','I’ve got to get this bundle there before the shop opens.']:['送货人','小店开门前，得先把这捆货送到。']):talk[lane]
     const local={index,name:neighbours[index],trade,words}
-    const head=part(body,'Head')
-    const base=head.quaternion.clone()
+    const {pose,plant}=localGait(actor,mesh,!!load)
+    // 跟随广场石板和普通街道路面的铺装厚度，鞋底横跨石板间的窄缝。
+    const lift=lane==='square'?.044:.049
+    const inward=lane==='promenade'||lane==='western'?1:-1
     return (time:number,eye:Vector3,guest?:Vector3)=>{
       const clock=time*5+phase*duration
       const p=sample(clock)
       const dx=eye.x-p.x,dz=eye.z-p.z
-      const range=dx*dx+dz*dz+eye.y*eye.y
-      body.visible=range<135*135
+      body.visible=dx*dx+dz*dz<135*135
       shadow.visible=false
       if(!body.visible)return
       let x=p.x,z=p.z
-      if(guest&&Math.abs(guest.x-x)<3.6&&Math.abs(guest.z-z)<3.6) {
-        const dx=guest.x-x,dz=guest.z-z
-        const d=Math.hypot(dx,dz)
-        if(d<rangeToGuest&&Math.abs(guest.y-terrainHeight(x,z))<1.38){
+      const h=terrainHeight(x,z)+lift
+      const range=dx*dx+dz*dz+(eye.y-h)**2
+      body.visible=h>0&&range<135*135
+      if(!body.visible)return
+      // 每个人的短暂侧望、低头查看包裹都跟随回放时钟，靠近旅人时让位给招呼。
+      const beat=clock*(.61+phase*.19)+index*2.4
+      let look=(.08+.10*(1-p.weight))*Math.sin(beat)+.048*Math.sin(beat*1.71)
+      let nod=.025*Math.sin(beat*.73)-(load?.105:.043)*MathUtils.smoothstep(Math.cos(beat*.56),.69,1)
+      if(guest&&Math.abs(guest.y-h)<1.38){
+        const dx=guest.x-x,dz=guest.z-z,d=Math.hypot(dx,dz)
+        if(d<rangeToGuest){
           closest=local
           rangeToGuest=d
         }
-        // Step sideways on the same pavement without changing the schedule.
-        if(d<1.5&&Math.abs(guest.y-terrainHeight(x,z))<1.25){
-          const side=dx*Math.sin(p.yaw)+dz*Math.cos(p.yaw)
-          const shift=(side>0?-1:1)*Math.max(0,.86-Math.abs(side))*(1-MathUtils.smoothstep(d,.53,1.5))
-          const a=x+shift*Math.sin(p.yaw),b=z+shift*Math.cos(p.yaw)
-          if(Math.abs(terrainHeight(a,b)-terrainHeight(x,z))<.28){x=a;z=b}
+        if(d<2.8){
+          const sn=Math.sin(p.yaw),cs=Math.cos(p.yaw)
+          // 沿行进方向的同一侧避让，穿过中心线时不能瞬间横移两倍身宽。
+          const side=dx*sn+dz*cs
+          const shift=.76*(1-MathUtils.smoothstep(d,.56,1.86))*(1-MathUtils.smoothstep(Math.abs(side),.22,.84))
+          x+=shift*sn*inward
+          z+=shift*cs*inward
+          const facing=Math.atan2(z-guest.z,guest.x-x)-p.yaw
+          const greet=1-MathUtils.smoothstep(d,1.2,2.8)
+          look=MathUtils.lerp(look,.54*Math.sin(facing),greet)
+          nod+=.057*greet*Math.sin(beat*2)
         }
       }
-      const h=terrainHeight(x,z)
-      body.visible=h>0
-      if(!body.visible)return
-      body.position.set(x,h+(lane==='square'?.055:.067),z)
-      if(range<40*40){
-        shadow.position.copy(body.position)
-        const dx=terrainHeight(p.x+.28,p.z)-terrainHeight(p.x-.28,p.z)
-        const dz=terrainHeight(p.x,p.z+.28)-terrainHeight(p.x,p.z-.28)
-        shadow.rotation.set(-Math.atan(dz/.56),0,Math.atan(dx/.56))
-        shadow.visible=true
-      }
+      body.position.set(x,x===p.x&&z===p.z?h:terrainHeight(x,z)+lift,z)
       body.rotation.y=p.yaw
-      const walk=p.walking?(load?'Carry':'Walk'):(load?'CarryIdle':'Idle')
-      const t=p.walking?p.distance*cycle:clock
-      head.quaternion.copy(base)
-      animate(walk,range>52*52 ? Math.floor(t*9)/9:t)
-      base.copy(head.quaternion)
-      if(guest&&body.position.distanceToSquared(guest)<8){
-        const delta=Math.atan2(z-guest.z,guest.x-x)-p.yaw
-        head.rotateY(.46*Math.sin(delta)*(1-MathUtils.smoothstep(body.position.distanceTo(guest),1.3,2.8)))
+      pose(p.cycles,clock,p.weight,look,nod)
+      if(range<40*40){
+        const sx=(terrainHeight(x+.22,z)-terrainHeight(x-.22,z))/.44
+        const sz=(terrainHeight(x,z+.22)-terrainHeight(x,z-.22))/.44
+        shadow.position.copy(body.position)
+        shadow.position.y+=.006
+        shadow.rotation.set(-Math.atan(sz),0,Math.atan(sx))
+        shadow.visible=true
+        body.position.y+=plant(lift)*(1-MathUtils.smoothstep(range,28**2,40**2))
       }
       mesh.castShadow=range<60*60
     }

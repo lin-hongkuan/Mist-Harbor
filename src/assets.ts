@@ -4,6 +4,8 @@ import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js'
 import { clone } from 'three/addons/utils/SkeletonUtils.js'
 import type { Role } from './blocking.ts'
 
+export type PoseBlend={name:string,t:number,weight:number}
+
 export function part(object:Object3D, name:string) {
   const child=object.getObjectByName(name)
   if (!child) throw new Error((en ? 'Missing model part · ' : '缺少模型部件 · ')+name)
@@ -61,16 +63,20 @@ export async function models() {
     const poseName=(id:string)=>actions.has('Idle_'+id) ? 'Idle_'+id : 'Idle'
     let active:AnimationAction[]=[]
     // Direct time sampling also applies to joints and accessories.
-    function animate(name:string,t:number,other=0) {
-      if (name==='Valve' && !actions.has(name)) name='Idle'
+    function animate(name:string,t:number,other=0,blend?:PoseBlend) {
       const control=name==='Levers' && actions.has('LeversWest') && actions.has('LeversEast')
-      const names=control ? ['LeversWest','LeversEast'] : [name==='Idle' ? poseName(id) : name]
-      const live=names.map(key=>{
+      const names=control ? ['LeversWest','LeversEast'] : blend ? [name,blend.name] : [name]
+      const live=names.map(clip=>{
+        const key=clip==='Idle'||(clip==='Valve'&&!actions.has(clip)) ? poseName(id) : clip
         const action=actions.get(key)
         if (!action) throw new Error((en ? 'Missing character animation · ' : '缺少骨骼动作 · ')+key)
         return action
       })
-      for (const action of active) if (!live.includes(action)) action.stop()
+      // 固定混合顺序，拖动或倒放到同一帧时不依赖上一帧的动作权重。
+      if (active.length!==live.length || active.some((action,i)=>action!==live[i])) {
+        for (const action of active) action.stop()
+        active=[]
+      }
       for (const [i,action] of live.entries()) {
         if (!active.includes(action)) {
           if (control) {
@@ -81,7 +87,9 @@ export async function models() {
           action.paused=true
         }
         const length=action.getClip().duration
-        action.time=control ? Math.min(length-.00001,(i===0?t:other)*length) : t%length
+        const time=i===1 && blend ? blend.t : t
+        action.setEffectiveWeight(blend ? (i===0?1-blend.weight:blend.weight) : 1)
+        action.time=control ? Math.min(length-.00001,(i===0?t:other)*length) : time%length
       }
       active=live
       mixer.update(0)

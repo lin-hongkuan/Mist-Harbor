@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict'
+import {readFileSync} from 'node:fs'
+import {Matrix4, Scene, Triangle, Vector3} from 'three'
+import {sampleBundle} from '../tools/sample.mjs'
+import {parseReplay} from '../src/replay.ts'
+import {staging, roles} from '../src/blocking.ts'
+import {models, part} from '../src/assets.ts'
+import {ensemble} from '../src/ensemble.ts'
+import {townsfolk} from '../src/life/townsfolk.ts'
+
+const replay=parseReplay(sampleBundle()), stage=staging(replay)
+globalThis.document={
+  getElementById(id){
+    const file=new URL('../public/models/'+id.slice(6)+'.glb',import.meta.url)
+    return {textContent:readFileSync(file).toString('base64'),remove(){}}
+  },
+}
+const assets=await models().finally(()=>{delete globalThis.document})
+const scene=new Scene(), cast=ensemble(scene,assets)
+const rig=id=>part(scene,'Role_'+id).parent
+const joint=(id,name)=>part(rig(id),name).getWorldPosition(new Vector3())
+function pose(time,index){
+  const f=replay.sample(time,index)
+  cast.update(f,stage,stage.actuators(f))
+  scene.updateMatrixWorld(true)
+  return f
+}
+pose(0)
+
+// 同一时刻的逐事件切片仍然独立。跨片跳读后，所有可见角色的骨骼必须逐值相同。
+const meshes=roles.map(id=>part(rig(id),'Role_'+id))
+const times=Array.from({length:471},(_,i)=>[i*replay.duration/470,undefined])
+  .concat(replay.events.map(e=>[e.start,e.index])).sort(([a],[b])=>a-b)
+function sample(t,index){
+  pose(t,index)
+  return meshes.flatMap(m=>m.parent.parent.visible?m.skeleton.bones.flatMap(n=>n.matrixWorld.toArray()):[])
+}
+const out=times.map(args=>sample(...args))
+for(let i=out.length-1;i>=0;i--)assert.deepEqual(sample(...times[i]),out[i],'骨骼倒放不一致 '+times[i])
+
+// 技师在路段接缝和手轮动作之间不能瞬移。
+const transitions=new Set(replay.events.filter(e=>e.movements.some(m=>m.target_id==='engineer'))
+  .flatMap(e=>[e.start,e.end]).filter(t=>t>0))
+for(const t of transitions){
+  const at=t=>{
+    pose(t)
+    return ['Pelvis','Head','FootL','FootR','FingersL','FingersR'].map(k=>joint('engineer',k))
+  }
+  const before=at(t-1e-6), after=at(t)
+  assert.ok(before.every((p,i)=>p.distanceTo(after[i])<.0005),'技师动作跳变 '+t)
+}
+
+// 登船后父女逐渐坐下。使用甲板坐标，消除船体摇摆的干扰。
+const boarding=replay.events.find(e=>e.action==='board_person')
+for(const id of ['father','child']){
+  const snapshot=dt=>{
+    pose(boarding.start+dt)
+    return ['Pelvis','FootL','FootR'].map(k=>assets.boat.worldToLocal(joint(id,k)))
+  }
+  const start=snapshot(0),end=snapshot(.36)
+  assert.ok(start[0].y-end[0].y>.08)
+  for(const foot of [1,2])assert.ok(Math.abs(start[foot].y-end[foot].y)<.005)
+}
+console.log(times.length,'个骨骼快照正逆向相同，技师换动作和父女落座检查通过。')
+
+// 用鞋底的真实蒙皮顶点对照道路中心切面。跑步可腾空，落脚不能明显穿地。
+const soles=meshes.map(m=>{
+  const points=m.geometry.attributes.position,indices=[]
+  for(let i=0;i<points.count;i++)if(points.getY(i)<.001)indices.push(i)
+  assert.ok(indices.length)
+  return indices
+})
+const world=new Vector3(),tilt=new Vector3()
+let maxSink=0, turns=0, frames=0
+for(const ev of replay.events)for(const m of ev.movements.filter(m=>m.mode==='walk')){
+  const id=m.target_id,ix=roles.indexOf(id),mesh=meshes[ix]
+  let last
+  for(let t=ev.start;t<ev.end;t+=1/120){
+    const move=pose(t).movements.find(m=>m.target_id===id)
+    if(!move)continue
+    const {grade,yaw,position}=stage.travelling(move)
+    const heading=rig(id).parent.rotation.y
+    if(last!==undefined)turns=Math.max(turns,Math.acos(Math.cos(heading-last)))
+    last=heading
+    tilt.set(-Math.sin(grade)*Math.cos(yaw),Math.cos(grade),Math.sin(grade)*Math.sin(yaw))
+    for(const i of soles[ix]){
+      mesh.getVertexPosition(i,world).applyMatrix4(mesh.matrixWorld)
+      maxSink=Math.max(maxSink,-world.sub(position).dot(tilt))
+    }
+    frames++
+  }
+  assert.ok(maxSink<.04&&turns<Math.PI/10,'脚底或转身异常 '+ev.index)
+}
+assert.ok(frames>0)
+console.log(frames,'次行走采样，相对道路切面最大穿入',(maxSink*100).toFixed(2),'厘米。')
+
+// 实际蒙皮网格上逐点检查左右手指，向上投影到箱底各个三角面。
+// 正值为空隙，负值为承托处皮肤进入箱底的深度，单位毫米。
+const v=new Vector3(),p=new Vector3(),w=new Vector3(),tmp=new Matrix4()
+function contacts(body,cargo) {
+  const skin=body.getObjectByProperty('isSkinnedMesh',true)
+  const {position,skinIndex}=skin.geometry.attributes
+  const hands=['L','R'].map(side=>{
+      const ids=[],unique=new Set()
+      for(let i=0;i<position.count;i++){
+        if (skin.skeleton.bones[skinIndex.getX(i)].name!=='Fingers'+side) continue
+        const key=v.fromBufferAttribute(position,i).toArray().join(',')
+        if (!unique.has(key)) {unique.add(key);ids.push(i)}
+      }
+      assert.ok(ids.length>0)
+      return ids
+  })
+  const surfaces=[]
+  const inv=new Matrix4().copy(cargo.matrixWorld).invert()
+  cargo.traverse(mesh=>{
+      if (!mesh.isMesh||!mesh.visible) return
+      const {index,attributes}=mesh.geometry,pts=attributes.position
+      const local=new Matrix4().multiplyMatrices(inv,mesh.matrixWorld)
+      const vertex=i=>new Vector3().fromBufferAttribute(pts,index?index.getX(i):i).applyMatrix4(local)
+      for(let j=0;j<(index?.count??pts.count);j+=3){
+        const tri=new Triangle(vertex(j),vertex(j+1),vertex(j+2)),n=tri.getNormal(new Vector3())
+        if(n.y>-.4||tri.getMidpoint(v).y>-.10)continue
+        const {a,b,c}=tri
+        surfaces.push({tri,n,x0:Math.min(a.x,b.x,c.x),x1:Math.max(a.x,b.x,c.x),z0:Math.min(a.z,b.z,c.z),z1:Math.max(a.z,b.z,c.z)})
+      }
+  })
+  assert.ok(surfaces.length>0,cargo.name)
+  return ()=>{
+      tmp.copy(cargo.matrixWorld).invert().multiply(skin.matrixWorld)
+      return hands.map(ids=>{
+        let low=Infinity
+        for (const i of ids) {
+          skin.getVertexPosition(i,v).applyMatrix4(tmp)
+          for (const {tri,n,x0,x1,z0,z1} of surfaces) {
+            if(v.x<x0||v.x>x1||v.z<z0||v.z>z1)continue
+            const gap=w.subVectors(tri.a,v).dot(n)/n.y
+            if(gap>=low) continue
+            p.copy(v);p.y+=gap
+            if (tri.containsPoint(p))low=gap
+          }
+        }
+        return low*1000
+      })
+  }
+}
+const stats=[]
+function watch(body,cargo,name){
+  const get=contacts(body,cargo),row={name,min:Infinity,max:-Infinity,n:0}
+  stats.push(row)
+  return ()=>{
+    const d=get()
+    row.min=Math.min(row.min,...d);row.max=Math.max(row.max,...d);row.n++
+  }
+}
+for (const id of ['medic','skipper']){
+  let sample
+  for (let i=0;i<=replay.duration*24;i++){
+      const t=i/24,f=replay.sample(t)
+      if (f.items.medicine_box?.holder.id!==id)continue
+      pose(t)
+      sample??=watch(rig(id),part(scene,'medicine_box'),id)
+      sample()
+  }
+}
+const town=new Scene(),update=townsfolk(town,assets),eye=new Vector3(-228,12,103)
+const byName=new Map()
+for (const time of [0,.22,.43,.77,1.18,2.5,5.37,9.2,11.63,16.7,23.12,27,31.36,35.43,40.7,44]){
+  for (const [x,z] of [[-230,103],[-300,-78],[-657,155]]) {
+    update(time,eye.set(x,12,z));town.updateMatrixWorld(true)
+    for (const body of town.children){
+      if(!body.visible)continue
+      const goods=body.getObjectByName('Local goods')
+      if(!goods)continue
+      if(!byName.has(body.name))byName.set(body.name,watch(body,goods,body.name))
+      byName.get(body.name)()
+    }
+  }
+}
+assert.equal(byName.size,16)
+assert.ok(byName.has('Town · fishRow / 8'))
+for (const {name,n,min,max} of stats)assert.ok(n>0&&max<2&&min>-4,name+' 双手承托异常')
+assert.equal(stats.length,18)
+console.log(byName.size,'位镇民和两名剧情人物双手与货物接触检查通过。')

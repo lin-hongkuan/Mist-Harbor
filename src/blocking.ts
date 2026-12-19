@@ -46,7 +46,7 @@ class Lane {
     return this.points[j-1].clone().lerp(this.points[j],(d-this.ends[j-1])/(this.ends[j]-this.ends[j-1]))
   }
 }
-export interface Pose { position:Vector3; yaw:number; speed:number; distance:number }
+export interface Pose { position:Vector3; yaw:number; speed:number; distance:number; grade?:number; pace?:number }
 
 export function staging(replay:Replay) {
   const ports = new Map<string,Lane>()
@@ -77,9 +77,33 @@ export function staging(replay:Replay) {
   check(opening)
   for (const e of replay.events) check(replay.sample(e.end,e.index))
 
+  // 把每个人进出站位的曲线计入路程。沿中心线计步会让偏离中心的
+  // 人物在最后两米突然加速，甚至在脚还向后蹬时停在门口。
+  const walks=new Map<string,Lane>()
+  function laneFor(m:ActiveMovement,k:number) {
+    const key=m.path[k]+' '+m.cells[k]
+    const line=ports.get(key)!
+    if (m.mode==='water') return line
+    const id=key+' '+m.target_id
+    const cached=walks.get(id)
+    if (cached) return cached
+    const a=offset(m.cells[k],m.target_id),b=offset(m.cells[k+1],m.target_id)
+    if (!a.lengthSq()&&!b.lengthSq()) return line
+    const span=Math.min(2.22,line.length)
+    const knots=new Set(line.ends)
+    for(let j=1;j<=24;j++) {
+      if (a.lengthSq()) knots.add(span*j/24)
+      if (b.lengthSq()) knots.add(line.length-span*j/24)
+    }
+    const result=new Lane([...knots].sort((x,y)=>x-y).map(d=>line.at(d)
+      .addScaledVector(a,1-ease(d/span))
+      .addScaledVector(b,1-ease((line.length-d)/span)).toArray()))
+    walks.set(id,result)
+    return result
+  }
   function travelling(m:ActiveMovement):Pose {
     const i=m.segmentIndex
-    const lines=m.path.map((edge,k)=>ports.get(edge+' '+m.cells[k])!)
+    const lines=m.path.map((_,k)=>laneFor(m,k))
     const lane=lines[i]
     const time=m.segmentEnds[i]-(i ? m.segmentEnds[i-1] : m.start)
     // Ease off the engine when stopping in the chamber and build speed
@@ -87,29 +111,31 @@ export function staging(replay:Replay) {
     const t=m.segmentProgress
     const braking=m.mode==='water'&&m.to_cell==='chamber'&&i===lines.length-1
     const starting=m.mode==='water'&&m.from_cell==='chamber'&&i===0
-    const d=lane.length*(braking?t+t*t*(1-t):starting?t*t*(2-t):t)
-    const rate=braking?1+2*t-3*t*t:starting?t*(4-3*t):1
+    let d=lane.length*(braking?t+t*t*(1-t):starting?t*t*(2-t):t)
+    let rate=braking?1+2*t-3*t*t:starting?t*(4-3*t):1
+    if (m.mode==='walk') {
+      // 首尾各匀加减速一小段，中途经过的每个时间切点保持不变。
+      const span=Math.min(.2,.17/Math.max(.001,time))
+      const a=i===0?span:0,b=i===lines.length-1?span:0
+      const cruise=1/(1-(a+b)/2)
+      d=lane.length*(t<a?cruise*t*t/(2*a):1-t<b?1-cruise*(1-t)**2/(2*b):cruise*(t-a/2))
+      rate=cruise*(t<a?t/a:1-t<b?(1-t)/b:1)
+    }
     let travelled=d
     for (let j=0;j<i;j++) travelled+=lines[j].length
-    const point=(j:number,at:number)=>{
-      const segment=lines[j]
-      const p=segment.at(at)
-      if (m.mode==='water') return p
-      // Offsets merge into the route before a doorway or gangway constriction.
-      const start=m.cells[j], end=m.cells[j+1]
-      if (stations[start]) p.addScaledVector(offset(start,m.target_id),1-ease(at/Math.min(2.22,segment.length)))
-      if (stations[end]) p.addScaledVector(offset(end,m.target_id),1-ease((segment.length-at)/Math.min(2.22,segment.length)))
-      return p
-    }
+    const point=(j:number,at:number)=>lines[j].at(at)
     const around=(x:number) => {
       if (x<0 && i) return point(i-1,lines[i-1].length+x)
       if (x>lane.length && i<lines.length-1) return point(i+1,x-lane.length)
       return point(i,x)
     }
-    const radius=m.mode==='water' ? .84 : .29
+    const radius=m.mode==='water' ? .84 : .52
     const delta=around(d+radius).sub(around(d-radius))
     const position=point(i,d)
-    return { position, yaw:Math.atan2(-delta.z,delta.x), speed:rate*lane.length/Math.max(.0001,time),distance:travelled }
+    const pose={ position, yaw:Math.atan2(-delta.z,delta.x), speed:rate*lane.length/Math.max(.0001,time),distance:travelled }
+    if (m.mode==='water') return pose
+    return {...pose,grade:Math.atan2(delta.y,Math.hypot(delta.x,delta.z)),
+      pace:lines.reduce((sum,l)=>sum+l.length,0)/m.duration}
   }
   function boat(frame:Frame):Pose {
     const underway=frame.movements.find(m=>m.target_id==='evac_boat')
@@ -137,8 +163,13 @@ export function staging(replay:Replay) {
     }
     return seconds+(previous ? frame.time-clock : 0)
   }
-  const valves=replay.events.filter(e=>e.action==='lower_water' && e.status==='applied' && e.end>e.start &&
-    e.changes.some(c=>c.target==='lock_water' && c.path==='state.water_level' && c.after===0))
+  const shifts=replay.events.filter(e=>e.action==='lower_water' && e.status==='applied' && e.end>e.start)
+  const valves=shifts.filter(e=>e.changes.some(c=>c.target==='lock_water' && c.path==='state.water_level' && c.after===0))
+  function valveGrip(time:number) {
+    // 手先扶稳再发力，操作间歇放松双臂。设备角度始终取自已提交的事件。
+    const gap=shifts.reduce((nearest,e)=>Math.min(nearest,Math.max(e.start-time,time-e.end)),Infinity)
+    return 1-ease(gap/.38)
+  }
   function wheel(frame:Frame) {
     return valves.reduce((angle,e) => angle-(e.index<=frame.eventIndex ?
       ease((frame.time-e.start)/(e.end-e.start))*Math.PI*2.7 : 0),0)
@@ -158,7 +189,34 @@ export function staging(replay:Replay) {
     return Array.from({length:16},(_,i)=>boat(i===0 ? frame : replay.sample(Math.max(0,frame.time-.1*i))).position)
   }
   const staticLocations = new Map([...Object.entries(cells), ...Object.entries(mounts)].map(([id,p])=>[id,new Vector3(...p)]))
-  return { boat, travelling, actuators, trail, staticLocations }
+  function sinceTransfer(frame:Frame,id:string) {
+    const last=writes.findLast(c=>c.target===id && c.path==='holder' &&
+      c.time<=frame.time && c.index<=frame.eventIndex)
+    return last ? {from:(last.before as {id?:string}|null)?.id,age:frame.time-last.time} : undefined
+  }
+  // 接缝上两脚会分跨两块坡度不同的路板。用两端坡向的均值支撑
+  // 停下的人，起步和到达时共用同一支撑面，不受人物转身影响。
+  const grades=new Map<string,{sum:Vector3,count:number}>()
+  for (const {movements} of replay.events) for (const m of movements) {
+    if (m.mode!=='walk'||!m.path.length) continue
+    for (const k of [0,m.path.length]) {
+      const cell=m.cells[k],key=m.target_id+' '+cell
+      const line=ports.get(m.path[k?k-1:0]+' '+cell)!
+      const delta=line.at(.52).sub(line.at(0))
+      const slope=Math.atan2(delta.y,Math.hypot(delta.x,delta.z))
+      const sample=grades.get(key)??{sum:new Vector3(),count:0}
+      sample.sum.add(delta.setY(0).normalize().multiplyScalar(slope))
+      sample.count++
+      grades.set(key,sample)
+    }
+  }
+  function incline(id:string,cell:string) {
+    const sample=grades.get(id+' '+cell)
+    if (!sample) return
+    const {sum,count}=sample
+    return {grade:sum.length()/count,yaw:Math.atan2(-sum.z,sum.x)}
+  }
+  return { boat, travelling, actuators, trail, staticLocations, sinceTransfer, incline, valveGrip }
 }
 export type Staging = ReturnType<typeof staging>
 export type Devices = ReturnType<Staging['actuators']>

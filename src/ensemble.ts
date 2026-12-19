@@ -7,6 +7,7 @@ import type { Frame } from './replayTypes.ts'
 import { lockLift, swellAt } from './weather/current.ts'
 import { lockLevel } from './lockLevel.ts'
 import { Batch } from './paint.ts'
+import { footing } from './footing.ts'
 
 function facing(id:Role,cell:string) {
   switch (cell) {
@@ -35,7 +36,7 @@ export function ensemble(scene:Scene,models: Models) {
     const person=models.actor(id)
     person.body.scale.setScalar(id==='child' ? .73 : 1)
     scene.add(person.body)
-    return {id,phase:i*.397,...person}
+    return {id,phase:i*.397,legs:footing(person.body),...person}
   })
   const tracked=new Map<string,Vector3>()
   function record(key:string,point:Vector3) {
@@ -69,7 +70,9 @@ export function ensemble(scene:Scene,models: Models) {
     for (const [id,p] of stage.staticLocations) record(id,p)
     record('evac_boat',boat.position)
     const cargo=items.medicine_box
-    for (const {id,body,animate,phase} of cast) {
+    const release=stage.sinceTransfer(frame,'medicine_box')
+    for (const {id,body,animate,phase,legs} of cast) {
+      legs.reset()
       const item=items[id]
       body.visible=!!item
       if (!item) { tracked.delete(id); continue }
@@ -78,14 +81,26 @@ export function ensemble(scene:Scene,models: Models) {
       if (body.parent!==parent) parent.add(body)
       const motion=movements.find(m=>m.target_id===id)
       const carrying=cargo?.holder.id===id
+      const grip=id==='engineer'&&!carrying ? stage.valveGrip(time) : 0
+      const rest=(cell:string)=>{
+        if (grip && cell==='pump_control') return {
+          name:'Valve',t:MathUtils.clamp(-settings.handwheel/(2.7*Math.PI),0,.999999),
+        }
+        return {name:carrying?'CarryIdle':'Idle',t:time+phase}
+      }
       if (motion) {
-        const {position,yaw,distance,speed}=stage.travelling(motion)
+        const {position,yaw,distance,pace=0,grade=0}=stage.travelling(motion)
         body.position.copy(position)
-        body.rotation.y=yaw
+        const cell=motion.progress<.5 ? motion.from_cell : motion.to_cell
+        const remaining=Math.min(time-motion.start,motion.end-time)
+        const blend=1-MathUtils.smoothstep(remaining,0,Math.min(.18,motion.duration*.45))
+        const turn=facing(id,cell)-yaw
+        body.rotation.y=yaw+Math.atan2(Math.sin(turn),Math.cos(turn))*blend
         const stride=distance/body.scale.x
-        if (carrying) animate('Carry',stride/1.2*(34/30))
-        else if (speed>12) animate('Run',stride/2.48*.70)
-        else animate('Walk',stride/1.42)
+        const gait=carrying?'Carry':pace/body.scale.x>12?'Run':'Walk'
+        const cycle=carrying?34/30/1.2:gait==='Run'?.70/2.48:1/1.42
+        animate(gait,stride*cycle,0,blend>0?{...rest(cell),weight:blend}:undefined)
+        legs.walk(grade,yaw,blend,blend?stage.incline(id,cell):undefined)
       } else if (parent===boat) {
         if(carrying && id==='skipper') body.position.set(-2.30,1.20,-.84)
         else body.position.set(...deck[id])
@@ -93,12 +108,21 @@ export function ensemble(scene:Scene,models: Models) {
         if (carrying) animate('CarryIdle',time)
         else if (id==='skipper') animate('Helm',time)
         else if (id==='boatswain') animate('Levers',settings.west,settings.east)
-        else animate(id==='child'?'SitChild':'Sit',time+phase)
+        else {
+          const age=stage.sinceTransfer(frame,id)?.age??Infinity
+          animate(id==='child'?'SitChild':'Sit',time+phase)
+          if (age<.36) legs.sit(1-MathUtils.smoothstep(age,0,.36))
+        }
       } else {
         body.position.copy(anchor(place,id))
         body.rotation.y=facing(id,place)
-        if (id==='engineer' && place==='pump_control') animate('Valve',Math.min(.999999,Math.max(0,-settings.handwheel/(2.7*Math.PI))))
-        else animate(carrying?'CarryIdle':'Idle',time+phase)
+        const {name,t}=rest(place)
+        const lettingGo=release?.from===id && release.age<.24 && !carrying
+        const blend=name==='Valve' && grip<1 ? {name:'Idle',t:time+phase,weight:1-grip}
+          : lettingGo ? {name:'CarryIdle',t,weight:1-MathUtils.smoothstep(release.age,0,.24)} : undefined
+        animate(name,t,0,blend)
+        const ground=stage.incline(id,place)
+        if (ground?.grade) legs.walk(ground.grade,ground.yaw)
       }
       record(id,body.getWorldPosition(point))
     }

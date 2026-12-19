@@ -33,14 +33,16 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
   const pants = version % 3 ? 0x353a3c : 0x47423b
   const apron = pose === 'offer' || pose === 'sort'
   const seated = pose === 'sit' || pose === 'mend'
-  const lean = pose === 'sort' || pose === 'mend' ? .19 : pose === 'offer' ? .09 : .024
+  const handed = version % 2 ? -1 : 1
+  const lean = (pose === 'sort' || pose === 'mend' ? .19 : pose === 'offer' ? .09 : .024)
+    + (version % 5 - 2) * .012
   const h = 1.62 + (version * 7 % 10) * .022
   const hip = seated ? .546 : .516 * h
   const shoulder = hip + .304 * h - lean * .39
   const broad = .193 + .012 * (version % 3)
   for (const side of [-1, 1]) {
-    const knee: XYZ = [side * .116, seated ? .502 : h * .284, seated ? .386 : .026 - side * .044]
-    const step = (seated ? .37 : .014) - side * .084
+    const knee: XYZ = [side * .116, seated ? .502 : h * .284, seated ? .386 : .026 - side * handed * .044]
+    const step = (seated ? .37 : .014) - side * handed * (.064 + .012 * (version % 4))
     const foot: XYZ = [side * .145, .085, step]
     b.at(foot[0], 0, step, side * .118, () => {
       cut(b, [[-.016, .069, .137, .05], [.054, .067, .137, .05], [.123, .058, .078, .011]], 0x392f29)
@@ -57,15 +59,31 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
       hand[2] = seated ? .4 : .414
       elbow[2] += .101
     }
-    if (pose === 'bid' && side > 0) {
-      elbow[0] += .09
+    // 一只手拢住外衣、扶膝或探向案板，避免成排的人形左右对称。
+    if (pose === 'listen' && side === handed && version % 3 !== 0) {
+      elbow[0] += side * .054
+      hand[0] = side * .075
+      hand[1] = hip + .16
+      hand[2] = lean + .175
+    }
+    if (pose === 'sit') {
+      hand[0] = side * .118
+      hand[1] = .653 + side * handed * .023
+      hand[2] -= .071 * (side === handed ? 1 : 0)
+    }
+    if (pose === 'sort') {
+      hand[1] += side * handed * .042
+      hand[2] += side * handed * .076
+    }
+    if (pose === 'bid' && side === handed) {
+      elbow[0] += side * .09
       elbow[1] += .307
       elbow[2] += .25
       hand[1] = shoulder + .274
       hand[2] = .373
     }
     const grip: XYZ = [hand[0] - side * .013, hand[1] + (pose === 'listen' ? -.097 :
-      pose === 'bid' && side > 0 ? .098 : -.024), hand[2] + (pose === 'listen' ? .034 : .1)]
+      pose === 'bid' && side === handed ? .098 : -.024), hand[2] + (pose === 'listen' ? .034 : .1)]
     b.tube([side * (broad - .017), shoulder - .063, lean],
       [elbow[0], elbow[1] - .037, elbow[2]], .088, coat, .067, 6)
     b.tube([elbow[0], elbow[1], elbow[2] - .039], hand, .077, shade(coat, .91), .049, 6)
@@ -73,6 +91,10 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
       hand[2] + (elbow[2] - hand[2]) * f]
     b.tube(cuff(.179), cuff(-.028), .059, shade(coat, .702), .054, 5)
     b.tube(hand, grip, .047, face, .033, 5)
+  }
+  if (pose === 'offer') {
+    b.box(0, 1.127, .452, .374, .106, .176, version % 2 ? 0xc6a982 : 0xb3a589)
+    for (const x of [-.109, .109]) b.box(x, 1.127, .452, .014, .111, .183, 0x775335)
   }
   cut(b, [[hip - (seated ? .084 : version % 2 ? .19 : .084), .215, .147, .006],
     [hip + .158, .166, .125, lean * .34], [shoulder - .079, broad + .031, .133, lean],

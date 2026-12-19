@@ -10,6 +10,7 @@
     "preview": "vite preview --host 127.0.0.1",
     "check": "node checks/replay.mjs && node checks/space.mjs && node checks/audio.mjs",
     "check:town": "node checks/grades.mjs && node checks/frontage.mjs && node checks/routes.mjs && node checks/woodland.mjs",
+    "check:actors": "node checks/actors.mjs",
     "check:ui": "node checks/presentation.mjs",
     "check:reading": "node checks/reading.mjs",
     "check:lighting": "node checks/lighting.mjs",
