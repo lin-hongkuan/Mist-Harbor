@@ -1,11 +1,12 @@
 import type { PerspectiveCamera, Scene, Vector3 } from 'three'
-import { coast, mounts, plans } from '../atlas.ts'
+import { coast, mounts, plans, type XYZ } from '../atlas.ts'
 import { Batch } from '../paint.ts'
 import type { Frame, Replay } from '../replayTypes.ts'
 import { building } from './sight.ts'
 import { coal, cream, fir, floor, iron, pitch, plaster, slack, smoked, spall } from './masonry.ts'
 import { exhaust, leanTo, tileRoof } from './tiles.ts'
 import { deskLamp } from './lamps.ts'
+import { bellBracket, closureBell } from './closureBell.ts'
 
 function tuningRoom(b:Batch) {
   // Port chronometer and band scale at standing eye height. A telephone
@@ -103,20 +104,6 @@ function receiverRoof(b:Batch, h:number) {
   b.at(-3.11,0,-1.015,-Math.PI/2,()=>leanTo(b,6.55,1.406,h+.34,h,iron))
 }
 
-function bronzeBell() {
-  const b=new Batch()
-  const form=[[0,.062],[-.073,.118],[-.118,.195],[-.289,.21],[-.395,.268],[-.43,.316],[-.459,.31]]
-  for(let j=1;j<form.length;j++) {
-    const [top,r]=form[j-1], [y,s]=form[j]
-    b.tube([0,top,0],[0,y,0],r,j===5?0xaa7950:0x826747,s,16)
-  }
-  b.tube([0,-.455,0],[0,-.464,0],.28,0x423a31,.276,16)
-  b.tube([0,-.46,0],[0,-.614,0],.028,iron)
-  b.tube([0,-.568,0],[0,-.649,0],.055,0x604431)
-  b.tube([0,-.637,0],[0,-1.352,0],.013,0x77634b)
-  return b.mesh('Port closure bell')
-}
-
 export function wireless(scene:Scene) {
   const [x,y,z,w,d]=plans.radio
   const h=3.625
@@ -135,18 +122,25 @@ export function wireless(scene:Scene) {
     b.at(-.13,1.288,.081,0,()=>chart(b))
     b.box(0,2.471,0,3.756,.092,.18,0x7d644e)
   }),-1.246,3.756)
+  const pivot:XYZ=[mounts.bell[0]-x,mounts.bell[1]-y+.244,mounts.bell[2]-z]
   const frontage=hut.screen('Bell bracket','z',-d/2,b=>b.at(0,0,-d/2,Math.PI,()=>{
     plaster(b,w,h,0xa38c6e,[[-2.136,1.102,1.017,2.445,.103],[0,1.487,0,2.382],[2.116,1.21,.908,2.382,.213]])
-    b.box(-2,3.446,.467,.111,.194,1.184,pitch)
-    b.beam([-2,2.805,0],[-2,3.416,.517],.081,iron)
-    b.tube([-2,3.429,.719],[-2,3.299,.719],.061,iron)
-    b.box(-2,3.345,.729,.433,.118,.134,fir)
+    const reach=-d/2-pivot[2]
+    b.at(-pivot[0],pivot[1],reach,Math.PI,()=>bellBracket(b,reach))
+    // 电台外墙的双线引入端，绕过吊架，沿窗楣向值班室走线。
+    b.box(-2.136,2.491,.032,1.338,.092,.184,smoked)
+    b.box(-2.136,2.548,.047,1.412,.025,.217,0x887766,.097)
+    b.box(-1.194,3.023,.029,.178,.372,.066,fir)
+    for(const y of [2.919,3.114]){
+      b.tube([-1.194,y,.043],[-1.194,y,.169],.025,iron)
+      for(const z of [.092,.143])b.tube([-1.194,y,z],[-1.194,y,z+.024],.058,0xb7b69a,.048)
+      slack(b,[-1.194,y,.133],[3.357,y+.209,.133],.278,.009)
+      b.tube([-1.194,y,.133],[-1.376,y-.167,0],.012,coal)
+    }
     b.tube([3.357,.18,.097],[3.357,h,.097],.058,iron)
     spall(b,1.106,.149,.517,1.22,0x907958)
   }))
-  const bell=bronzeBell()
-  bell.position.set(mounts.bell[0]-x,mounts.bell[1]-y+.226,mounts.bell[2]-z)
-  frontage.add(bell)
+  const ring=closureBell(frontage,pivot)
   hut.screen('Market gallery','z',d/2,b=>b.at(0,0,d/2,0,()=>{
     plaster(b,w,h,0x8b7968,[[1.3,1.497,0,2.348],[-1.264,1.611,1.015,2.487,0]])
   }))
@@ -158,7 +152,7 @@ export function wireless(scene:Scene) {
   return (camera:PerspectiveCamera,target:Vector3,frame:Frame,replay:Replay)=>{
     hut.update(camera,target)
     const call=replay.events.findLast(e=>e.index<=frame.eventIndex && e.action==='announce_closure' && e.status==='applied')
-    const dt=call ? frame.time-(call.changes.find(c=>c.path==='state.navigation')?.time??call.start) : -1
-    bell.rotation.z=dt>=0&&dt<2.2 ? .506*Math.sin(dt*11.4)*Math.exp(-dt*2.427) : 0
+    const strike=call?.changes.find(c=>c.target==='radio' && c.path==='state.navigation' && c.before!==c.after && c.after==='closed')
+    ring(strike ? frame.time-strike.time : -1)
   }
 }

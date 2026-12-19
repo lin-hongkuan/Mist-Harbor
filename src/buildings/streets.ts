@@ -1,4 +1,6 @@
 import type { Parcel } from '../site.ts'
+import type { XYZ } from '../atlas.ts'
+import { ground, terrainHeight } from '../terrain.ts'
 import { limewash } from '../weather/bounce.ts'
 import { Batch, shade } from '../paint.ts'
 import { coal, fir, iron, pitch, smoked } from './masonry.ts'
@@ -60,7 +62,7 @@ export function casement(c:Courses, x:number,y:number,w:number,h:number,lit:numb
 
 /** The ridge follows the long X axis recorded for the plot, even when a
  * lane reverses which frontage is presented to the water. */
-export function pitches(c:Courses,w:number,d:number,eave:number,ridge:number,color:number,roof:number,hip:number) {
+export function pitches(c:Courses,w:number,d:number,eave:number,ridge:number,color:number,roof:number,hip:number,attic=true) {
   const {shell,joinery,hardware}=c
   const u=w/2, v=d/2, length=u-hip
   for(const s of [-1,1]) {
@@ -72,7 +74,7 @@ export function pitches(c:Courses,w:number,d:number,eave:number,ridge:number,col
     joinery.beam([u*s,eave,-v],[s*length,ridge,0],.062,roof)
     if(!hip) {
       joinery.box(u*s,eave-.064,0,.106,.124,d,shade(color,.69))
-      if(ridge-eave>1.86) {
+      if(attic && ridge-eave>1.86) {
         joinery.box(u*s,eave+.742,0,.071,.76,.54,0x3a3433)
         joinery.box(u*s,eave+.347,0,.154,.093,.766,0xcbb69b)
         joinery.box(u*s,eave+.742,0,.092,.767,.042,0x8c7257)
@@ -211,7 +213,7 @@ function display(c:Courses,x:number,y:number,w:number,shutter:number,inn:boolean
   }
 }
 
-function gallery(c:Courses,x:number,y:number,w:number) {
+function gallery(c:Courses,x:number,y:number,w:number,shop:boolean) {
   const {joinery,hardware}=c
   joinery.box(x,y-.073,.389,w,.137,.784,0x72665b)
   joinery.box(x,y+.858,.731,w,.044,.049,coal)
@@ -220,7 +222,8 @@ function gallery(c:Courses,x:number,y:number,w:number) {
     const u=x+w*(i/posts-.5)
     if(i%5===0||i===posts) joinery.box(u,y+.413,.736,.055,.866,.055,coal)
     else panel(hardware,u,y,.736,.026,.866,coal)
-    if(i%4===1) hardware.beam([u,y-.653,.031],[u,y-.129,.57],.058,smoked)
+    // 商铺的挑梁坐在过梁上，斜撑会穿过下层的布篷。
+    if(i%4===1) hardware.beam([u,y-(shop?.192:.653),.031],[u,y-.129,.57],.058,smoked)
   }
   for(const s of [-1,1]) {
     const end=x+s*w*.5
@@ -233,23 +236,97 @@ function gallery(c:Courses,x:number,y:number,w:number) {
   }
 }
 
-function awning(c:Courses, x:number,y:number,width:number,pigment:number,striped=false) {
-  c.joinery.box(x,y-.145,.446,width,.078,.965,pigment,.287)
-  c.joinery.box(x,y-.331,.886,width,.142,.052,shade(pigment,.87))
-  for(const s of [-1,1]) {
-    const end=x+s*(width/2-.12)
-    c.hardware.beam([end,y-.742,.029],[end,y-.271,.825],.042,coal)
-  }
-  const n=2*Math.floor(width/.924)+1
-  for(let j=0;j<n;j++) {
-    const u=x+width*((j+.5)/n-.5)
-    if(striped&&j%2===1) {
-      const half=width/(2*n)
-      c.joinery.face([[u-half,y+.037,-.003],[u+half,y+.037,-.003],
-        [u+half,y-.234,.92],[u-half,y-.234,.92]],0xeed5a4)
-      panel(c.joinery,u,y-.403,.915,half*2,.159,0xc8ab83)
+// 靠陡坎的铺面收起篷布，招牌平挂。采样整段门面而非只看门口的坡度。
+function uphill(p:Parcel,w:number,d:number) {
+  const angle=-p.yaw+(p.front<0?Math.PI:0), a=Math.cos(angle), b=Math.sin(angle)
+  const threshold=ground(p.x,p.z)+.156, count=Math.ceil(w/.48)
+  for(let i=0;i<=count;i++) {
+    const u=(w-.28)*(i/count-.5)
+    for(const v of [d*.5+.54,d*.5+1.13]) {
+      if(terrainHeight(p.x+a*u+b*v,p.z-b*u+a*v)>threshold)return true
     }
-    else c.hardware.box(u,y-.104,.451,.034,.025,.952,shade(pigment,1.234),.287)
+  }
+  return false
+}
+
+// 以两道横杆拉起篷布。低层阳台下收浅挑檐，收边的最低点仍高于门槛 2.08 米。
+function awning(c:Courses,x:number,y:number,width:number,pigment:number,striped=false,mode:'farm'|'open'|'rolled'='farm') {
+  const {joinery,hardware}=c
+  const n=2*Math.floor(width/1.04)+1
+  const dye=(j:number)=>striped&&j%2===1?0xe9cfa1:shade(pigment,j%2?.953:1.034)
+  if(mode==='rolled') {
+    joinery.box(x,y,.094,width,.092,.198,smoked)
+    joinery.tube([x-width/2,y,.231],[x+width/2,y,.231],.096,pigment,.096,7)
+    for(let j=0;j<n;j++)panel(joinery,x+width*((j+.5)/n-.5),y-.135,.328,width/n,.169,dye(j))
+    return
+  }
+  const shop=mode==='open'
+  const drop=Math.min(.285,(y-2.08)*.56), hem=Math.min(.158,y-drop-2.08)
+  const depth=shop?.732+drop*1.24:.924, root=shop?.182:0
+  const cloth=(i:number,t:number):XYZ=>[
+    x+width*(i/n-.5), y-t*drop-.058*Math.sin(Math.PI*t), root+(depth-root)*t,
+  ]
+  joinery.box(x,y,root,width+.07,.064,.066,smoked)
+  joinery.box(x,y-drop,depth-.018,width+.054,.049,.051,shade(pigment,.69))
+  for(const s of [-1,1]) {
+    const end=x+s*(width/2-.036)
+    hardware.beam([end,Math.max(2.125,y-.61),.017],[end,y-drop,depth-.018],.044,coal)
+  }
+  for(let j=0;j<n;j++) {
+    const tint=dye(j)
+    const a=cloth(j,1), b=cloth(j+1,1)
+    joinery.face([cloth(j,0),cloth(j+1,0),cloth(j+1,.45),cloth(j,.45)],tint)
+    joinery.face([cloth(j,.45),cloth(j+1,.45),b,a],[tint,tint,shade(tint,1.094),shade(tint,1.094)])
+    joinery.face([a,b,[b[0],b[1]-.69*hem,depth+.029],[(a[0]+b[0])/2,a[1]-hem,depth+.041],
+      [a[0],a[1]-.69*hem,depth+.029]],shade(tint,.863))
+  }
+}
+
+// 靠海几户楼上有三面看得到来船的凸窗。把原有窗扇移到挑出的正面，
+// 两翼斜收至墙内，底部是包板的托座，顶部用折锌板压住木框。
+function oriel(c:Courses,x:number,sill:number,head:number,bay:number,color:number,lit:number) {
+  const {shell,joinery}=c
+  const back=Math.min(1.085,bay*.5-.275), front=back-.271, depth=.564
+  const low=sill-.175, top=head+.122, trim=0xd3b78c, metal=0x475a58
+  const glass=lit?0xe7ae65:0x455963
+  turn(c,x,0,0,0,()=>{
+    turn(c,0,0,depth,0,()=>casement(c,0,sill,front*2-.178,head-sill,lit))
+    panel(shell,0,low,depth,2*front,top-low,color,shade(color,1.15))
+    shell.face([[-back,low-.292,0],[back,low-.292,0],[front,low,depth],[-front,low,depth]],shade(color,.63))
+    shell.face([[-back,top+.108,0],[back,top+.108,0],[front,top,depth],[-front,top,depth]],metal)
+    for(const s of [-1,1]) {
+      const a=s*back,b=s*front
+      shell.face([[a,low-.292,0],[a,top+.108,0],[b,top,depth],[b,low,depth]],color)
+      const edge=(t:number,h:number):XYZ=>[a+(b-a)*t+s*.012,h,depth*t]
+      shell.face([edge(.08,sill),edge(.95,sill),edge(.95,head),edge(.08,head)],
+        [shade(glass,.65),shade(glass,.65),glass,glass],lit*.82)
+      for(const h of [sill-.05,sill+(head-sill)*.641,head+.024]) {
+        const t=h<sill?.069:.032
+        joinery.face([[a+s*.033,h-t,0],[b+s*.033,h-t,depth],[b+s*.033,h+t,depth],[a+s*.033,h+t,0]],trim)
+      }
+      panel(joinery,b-s*.018,low,depth+.026,.071,top-low,trim)
+    }
+    panel(joinery,0,top-.044,depth+.041,2*front+.118,.066,shade(metal,.77))
+  })
+}
+
+function plaque(c:Courses,blade:number,top:number,inn:boolean,rolled=false) {
+  const {joinery,hardware}=c
+  if(rolled)joinery.box(blade+.116,top,.594,.245,.064,.824,iron)
+  else joinery.box(blade,top,.515,.052,.064,1.037,iron)
+  joinery.box(blade,top-.306,.594,.084,.496,.698,0x342d29)
+  hardware.box(blade,top-.306,.594,.093,.422,.619,0xb28449)
+  hardware.box(blade,top-.306,.594,.099,.391,.582,inn?0x632b25:0x243f42)
+  for(const s of [-1,1]) {
+    const u=blade+s*.052
+    if(inn) {
+      hardware.face([[u,top-.426,.486],[u,top-.177,.455],[u,top-.177,.689],[u,top-.426,.659]],creamTint)
+      hardware.box(u,top-.29,.718,.009,.143,.082,creamTint)
+    } else {
+      hardware.face([[u,top-.306,.385],[u,top-.201,.594],[u,top-.306,.743],[u,top-.411,.594]],creamTint)
+      hardware.face([[u,top-.306,.729],[u,top-.207,.822],[u,top-.405,.822]],creamTint)
+    }
+    hardware.box(blade,top-.048,.594+s*.214,.028,.126,.039,iron)
   }
 }
 
@@ -443,7 +520,11 @@ export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number
             const high=yard?eave-.722:Math.min(storey-.37,2.237)
             const bloom=!yard&&!shop&&width/n>2.24&&(front?(index+k)%3!==0:(i+index+k)%5===2)
             const pane=shop?Math.min(1.83,width/n-.269):yard?1.625:bloom?.852:index%4===1?1.116:.879
-            if(access) {
+            const lookout=front && k===1 && !balcony && i===(entrance===0?n-1:0)
+              && (commercial || (p.kind==='house' && index<75 && index%4===2))
+            if(lookout) {
+              oriel(c,u,y+sill,y+high,width/n,shutter,lit)
+            } else if(access) {
               casement(c,u,y+sill,1.02,high-sill,lit)
               panel(joinery,u,y+sill,.076,1.014,.498,shade(shutter,.72),shutter)
               panel(hardware,u,y+.143,.085,.824,.322,shade(shutter,.7))
@@ -452,29 +533,20 @@ export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number
             if(shop) display(c,u,y+sill,pane,shutter,p.kind==='inn')
             else if(front&&!yard&&!balcony&&k===1&&(index+i)%3===0) herbs(c,u,y+sill)
           }
-          if (k===1 && front && balcony) gallery(c,0,y,w*.745)
+          if (k===1 && front && balcony) gallery(c,0,y,w*.745,commercial)
         }
         if (commercial&&front) {
           const sign=entrance===0?-1:1
           const paper=index%4===0?0xb44332:index%3===0?0x397978:0xc88b37
-          awning(c,-sign*w/(2*n),Math.min(storey-(balcony?.235:.075),2.735),w*(1-1/n)-.28,paper,index%2===0)
+          // 街灯从外侧立柱挑出，靠灯的一端让出灯罩及挂钩的位置。
+          const lamp=[30,32,47,50,53,55].includes(index)?.627:0, rolled=uphill(p,w,d)
+          awning(c,-sign*(w/(2*n)-lamp*.5),Math.min(storey-(balcony?.215:.075),2.735),
+            w*(1-1/n)-.28-lamp,paper,index%2===0,rolled?'rolled':'open')
           const x=sign*w*(.5-.5/n)
-          const blade=x+sign*(width/n*.313),top=Math.max(2.614,Math.min(2.76,storey-.169))
-          joinery.box(blade,top,.515,.052,.064,1.037,iron)
-          joinery.box(blade,top-.306,.594,.084,.496,.698,0x342d29)
-          hardware.box(blade,top-.306,.594,.093,.422,.619,0xb28449)
-          hardware.box(blade,top-.306,.594,.099,.391,.582,p.kind==='inn'?0x632b25:0x243f42)
-          for(const s of [-1,1]) {
-            const u=blade+s*.052
-            if(p.kind==='inn') {
-              hardware.face([[u,top-.426,.486],[u,top-.177,.455],[u,top-.177,.689],[u,top-.426,.659]],creamTint)
-              hardware.box(u,top-.29,.718,.009,.143,.082,creamTint)
-            } else {
-              hardware.face([[u,top-.306,.385],[u,top-.201,.594],[u,top-.306,.743],[u,top-.411,.594]],creamTint)
-              hardware.face([[u,top-.306,.729],[u,top-.207,.822],[u,top-.405,.822]],creamTint)
-            }
-            hardware.box(blade,top-.048,.594+s*.214,.028,.126,.039,iron)
-          }
+          const blade=balcony?sign*(w*.5-.327):x+sign*(width/n*.313)
+          const top=rolled?2.995:Math.max(2.644,Math.min(2.76,storey-.169))
+          if(rolled)turn(c,x-.594,0,.232,Math.PI/2,()=>plaque(c,0,top,p.kind==='inn',true))
+          else plaque(c,blade,top,p.kind==='inn')
         }
         if(!yard&&face===2&&floors>1&&index%7===3) rippledCloth(c,width,storey+.193)
         if(cottage && face===1) {

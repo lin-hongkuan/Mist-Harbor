@@ -6,25 +6,55 @@ import { landHeight, workingEdge } from './height.ts'
 import { fracture } from './ridges.ts'
 import { pigment, type Sectors } from './stone.ts'
 import { pine, gorse } from './botany.ts'
+import { lockLift } from '../weather/current.ts'
 
 const ferric = [0x514944,0x46403f,0x4b403d,0x504440,0x5b5048]
 const slate = [0x423e40,0x474343,0x474348,0x4e4d4c,0x514c49]
 const salt = [0x777364,0x867a68,0x686559,0x706762]
 const pick=(b:Batch,set:number[])=>set[Math.floor(b.rng()*set.length)]
 const mix=(a:number,b:number,u:number)=>a+(b-a)*u
+const between=(a:XYZ,c:XYZ,t:number):XYZ=>[mix(a[0],c[0],t),mix(a[1],c[1],t),mix(a[2],c[2],t)]
 
-function band(b:Batch,a:XYZ[],c:XYZ[],dark:number,light:number) {
+// 岩层中段向海错出一道斜台。分割只在岩面内部，四条边和邻面共用原端点。
+function shelf(b:Batch,a:XYZ,c:XYZ,d:XYZ,e:XYZ,lo:number,hi:number,k:number) {
+  const dx=e[0]-a[0],dz=e[2]-a[2],width=Math.hypot(dx,dz)
+  const flip=k<-.2
+  const r=Math.min(1,(c[1]-a[1]+d[1]-e[1])*.5/width)
+  const point=(u:number,t:number,lip:number):XYZ=>{
+    const p=between(between(a,c,t),between(e,d,t),flip?1-u:u)
+    p[0]+=dz*lip*r
+    p[2]-=dx*lip*r
+    return p
+  }
+  const h=.43+.16*k
+  const left=point(.09,h-.14,.044), right=point(.91,h+.18,.036)
+  const nose=point(.42-.16*k,h,.147), inner=point(.51-.16*k,h+.093,.019)
+  const stain=pigment(hi,k>.22?0x808348:0x948370,.31)
+  const [p,q,s,t]=flip?[e,d,c,a]:[a,c,d,e]
+  b.face([p,left,nose,t],[lo,lo,shade(lo,.68),lo])
+  b.face([t,nose,right],[lo,shade(lo,.72),hi])
+  b.face([p,q,left],shade(hi,.92))
+  b.face([left,q,inner],[lo,hi,lo])
+  b.face([inner,q,s,right],[shade(lo,.86),hi,hi,lo])
+  b.face([right,s,t],shade(hi,.84))
+  b.face([left,inner,nose],[hi,stain,stain])
+  b.face([nose,inner,right],[stain,shade(stain,.84),hi])
+}
+
+function band(b:Batch,a:XYZ[],c:XYZ[],dark:number,light:number,broken=false) {
   for(let i=0;i<a.length;i++) {
     const j=(i+1)%a.length, f=.89 + .15*b.rng()
     const lo=shade(dark,f),hi=shade(light,f)
-    b.face([a[i],c[i],c[j],a[j]],[lo,hi,hi,lo])
+    if (broken && f>.951 && c[i][1]-a[i][1]>.48 && c[j][1]-a[j][1]>.48)
+      shelf(b,a[i],c[i],c[j],a[j],lo,hi,19*(f-.987))
+    else b.face([a[i],c[i],c[j],a[j]],[lo,hi,hi,lo])
   }
 }
 
 /** A broken plate with a long cleavage plane and two unequal cut corners.
  * Local -z is the exposed side. Adjacent splinters share the bed's dip. */
 function ledge(b:Batch,x:number,z:number,run:number,depth:number,rise:number,
-  dip:number,col:number) {
+  dip:number,col:number,water?:number) {
   const outline = [[-1,.35],[-.95,-.16-.39*b.rng()],[-.08-.69*b.rng(),-1],
     [.19+.62*b.rng(),-.94],[1,-.43+.54*b.rng()],[.51,.84],[-.46,.74]]
   const lean = .39*(b.rng()-.5), cant=.06+.17*b.rng()
@@ -35,11 +65,22 @@ function ledge(b:Batch,x:number,z:number,run:number,depth:number,rise:number,
   if (rise>.7) {
     const heel=cut(-.5-1/rise,1.03,0)
     const knee=cut(.16,.96,-.06)
-    band(b,heel,knee,0x333236,pigment(col,0x38373c,.41))
+    if(water!==undefined) {
+      // 沿潮位收口，保留原岩层的倾角。蓝绿湿痕止于一条断续的淡色盐线。
+      for(let i=0;i<knee.length;i++)knee[i][1]=Math.min(water+.56+.15*Math.sin(4*i+run),.26*top[i][1])
+      const wash=knee.map((p,i):XYZ=>[p[0],p[1]-(.057+.061*Math.sin(i*2+depth)**2),p[2]])
+      band(b,heel,wash,0x19292e,0x314344)
+      for(let i=0;i<knee.length;i++){
+        const j=(i+1)%knee.length
+        const dye=Math.sin(i*3.7+run)>.1 ? 0x726f56 : 0x48524a
+        b.face([wash[i],knee[i],knee[j],wash[j]],[0x374544,dye,0x48524a,0x303e3d])
+      }
+    } else band(b,heel,knee,0x333236,pigment(col,0x38373c,.41))
     const lip=cut(1-bevel,taper+.14,.04)
     // One or two joints continue above the rest of the split.
     for (const p of lip) p[1]-=rise*.24*b.rng()
-    band(b,knee,lip,shade(col,.91),col)
+    const close=run<8 && depth<8
+    band(b,knee,lip,water!==undefined?pigment(col,0x27343c,.64):shade(col,.86),shade(col,1.09),close && rise>1.45)
     band(b,lip,top,shade(col,.91),shade(col,1.06))
     // A narrow failure along the leading edge. One face catches the
     // light, the other breaks into shadow; taper to a point at each end.
@@ -193,15 +234,14 @@ function escarpment(b:Batch,slabs:Bedding[]) {
       shoulder[i][1]-=rise*.21*b.rng()
       crown[i][1]-=rise*.058*b.rng()
     }
-    band(b,foot,shoulder,shade(stone,.72),stone)
-    band(b,shoulder,rim,stone,shade(stone,1.11))
+    band(b,foot,shoulder,shade(stone,.72),stone,true)
+    band(b,shoulder,rim,stone,shade(stone,1.18),true)
     band(b,rim,crown,shade(stone,.93),shade(stone,1.16))
     const cap=pigment(0x484744,0x868248,sod)
     b.face(crown,seam.map(k=>shade(cap,.78+2.2*(k-.88))))
     for(let i=0;i<rim.length;i++){
       const j=(i+1)%rim.length
       const edge=crown[i],next=crown[j],knee=shoulder[i]
-      const between=(a:XYZ,c:XYZ,t:number):XYZ=>[mix(a[0],c[0],t),mix(a[1],c[1],t),mix(a[2],c[2],t)]
       if((i+1)%3===0){
         const joint=between(knee,rim[i],.46)
         joint[0]+=w*outline[i][0]*.079
@@ -251,11 +291,12 @@ export function cliffs(sectors:Sectors) {
       const colour=pick(b,v<-8?slate:ferric), pitch=.22*fracture(u,v)
       // The coastline winds with water on its left. Make the splinters
       // descend seaward, where they can interrupt the vertical bank.
+      const water=nearBay ? lockLift(u,v,0,1) : undefined
       b.at(u,0,v,Math.PI-angle+.28*(b.rng()-.5),()=>{
-        ledge(b,0,-.07*depth,reach*(.58+.53*b.rng()),depth,h,pitch,colour)
+        ledge(b,0,-.07*depth,reach*(.58+.53*b.rng()),depth,h,pitch,colour,water)
         if (!inReach || supply<2.2) return
         const spur=.16+.57*b.rng()
-        ledge(b,.37*reach,-.62*depth,reach*spur,depth*.74,h*(.12+.42*b.rng()),pitch,pick(b,slate))
+        ledge(b,.37*reach,-.62*depth,reach*spur,depth*.74,h*(.12+.42*b.rng()),pitch,pick(b,slate),water)
         const count=Math.floor(5*b.rng())
         for (let k=0;k<count;k++) {
           const w=.33+1.05*b.rng()
