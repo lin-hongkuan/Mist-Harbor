@@ -143,7 +143,9 @@ export function walkingSurface(scene:Scene) {
   }
   // A triangle number is local to its mesh. Buckets overlap by the body
   // radius, so a doorway on the grid boundary is tested from either side.
-  async function prepare() {
+  let ready=false,building:Promise<void>|undefined
+  function prepare(){return building??=build()}
+  async function build() {
     const {a,b,c}=face
     let start=performance.now()
     for(const [id,g] of groups.entries()){
@@ -164,14 +166,41 @@ export function walkingSurface(scene:Scene) {
         }
       }
     }
+    ready=true
   }
   const empty:number[]=[]
+  // 脚尖连续几帧大多落在同一块铺石附近。把已访问的半米格里能支撑
+  // 鞋底的面留下，碰撞和相机仍用带身体半径余量的完整两米格。
+  const soles:Array<{ix:number,iz:number,faces:number[]} | undefined>=new Array(2048)
+  function underfoot(x:number,z:number){
+    const list=bins.get(cell(x,z))
+    if(!list)return empty
+    if(!ready||list.length<16)return list
+    const ix=Math.floor(x*2),iz=Math.floor(z*2)
+    const slot=(ix*37+iz)&(soles.length-1),cached=soles[slot]
+    if(cached?.ix===ix&&cached.iz===iz)return cached.faces
+    const faces:number[]=[]
+    const {a,b,c}=face
+    for(const code of list){
+      const g=groups[Math.floor(code/stride)]
+      if(!g.walkable)continue
+      read(g,code%stride)
+      const x0=Math.min(a.x,b.x,c.x),x1=Math.max(a.x,b.x,c.x)
+      const z0=Math.min(a.z,b.z,c.z),z1=Math.max(a.z,b.z,c.z)
+      // inside 允许两个重心坐标各向外延伸万分之一。
+      const pad=.00021*Math.max(x1-x0,z1-z0)
+      if(x1+pad<ix*.5||x0-pad>(ix+1)*.5||z1+pad<iz*.5||z0-pad>(iz+1)*.5)continue
+      if(Math.abs((b.x-a.x)*(c.z-a.z)-(b.z-a.z)*(c.x-a.x))>=1e-7)faces.push(code)
+    }
+    soles[slot]={ix,iz,faces}
+    return faces
+  }
   // 脚底和投影也要取到桥面、台阶，不能用下方的海床或山坡代替。
   // 只有角色中心负责判定通行，脚尖探测不得改变人物的碰撞位置。
   function support(x:number,z:number,at:number) {
     let h=terrainHeight(x,z)
     if(h>at+.355)return NaN
-    const list=bins.get(cell(x,z))??empty
+    const list=underfoot(x,z)
     for(const code of list) {
       const g=groups[Math.floor(code/stride)]
       if(!g.walkable)continue

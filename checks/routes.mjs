@@ -109,9 +109,19 @@ box(-9,2.9,0,6,.2,6)
 box(-10.75,4.1,1,2.5,2.2,.04)
 box(-7.25,4.1,1,2.5,2.2,.04)
 box(-9,.7,-5,1,.2,1)
+box(-9.25,3.1,-.25,.5,.2,.5)
 test.userData.trunks=[[-10,-1,.18,3,5]]
 const trial=walkingSurface(test)
-await trial.prepare()
+const prepared=trial.prepare()
+assert.equal(trial.prepare(),prepared)
+await prepared
+assert.equal(trial.prepare(),prepared)
+// 台阶边界与半米格重合。鞋尖跨格往返时仍应读到正确的那一级。
+for(const x of [-9.501,-9.5,-9.49,-9,-8.999,-9.25,-9.501]){
+  const top=x>=-9.5&&x<=-9?3.2:3
+  assert(Math.abs(trial.support(x,-.25,3)-top)<1e-6)
+  assert.equal(trial.support(x,.001,3),3)
+}
 assert.equal(trial.floor(-9,1,3),3)
 for(const [x,z,y] of [[-10,1,3],[-10,-1,3],[-9,-5,.8]])assert(Number.isNaN(trial.floor(x,z,y)))
 assert(trial.boom(new Vector3(-10,4.28,.72),new Vector3(-10,4.28,3))<.26)
