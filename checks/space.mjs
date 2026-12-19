@@ -137,6 +137,28 @@ const hull = assets.partOfBoat('Launch'), ramp = assets.partOfBoat('Gangway')
 const bounds = obj => new Box3().setFromObject(obj)
 const terrain = new Scene()
 createPaths(terrain)
+// 踏面即使因双面绘制仍能挡住射线，也可能在凹角处反折，投出黑色三角。
+// 直接在上传的索引和法线上检查三角形的绕序，覆盖面层和它下面的承台。
+{
+  const a=new Vector3(),b=new Vector3(),c=new Vector3(),n=new Vector3()
+  let triangles=0
+  for(const mesh of terrain.children){
+    if(!mesh.geometry?.index)continue
+    const {index,attributes:{position,normal}}=mesh.geometry
+    for(let i=0;i<index.count;i+=3){
+      a.fromBufferAttribute(position,index.getX(i))
+      b.fromBufferAttribute(position,index.getX(i+1)).sub(a)
+      c.fromBufferAttribute(position,index.getX(i+2)).sub(a)
+      n.fromBufferAttribute(normal,index.getX(i))
+      b.cross(c)
+      if(b.lengthSq()<1e-12)continue
+      if(n.dot(b)<-.0005*b.length())assert.fail(mesh.name+' 反折，索引 '+i+'，坐标 '+a.toArray())
+      triangles++
+    }
+  }
+  assert(triangles>0)
+  console.log('道路和支撑面绕序通过，共',triangles,'个三角形。')
+}
 createBuildings(terrain)
 const waterfront = createWaterfront(terrain)
 terrain.updateMatrixWorld(true)

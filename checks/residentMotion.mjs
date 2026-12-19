@@ -8,10 +8,15 @@ import {resident} from '../src/life/residents.ts'
 
 // 同一批次包含左右手竞价者、同装束不同位置的听者、持物者和坐客。
 const batch = new ResidentBatch()
-const poses = [[2,'bid'],[9,'bid'],[4,'listen'],[4,'listen'],[6,'offer'],[3,'sort'],[7,'sit'],[2,'mend']]
+const poses = [[2,'bid'],[9,'bid'],[4,'listen'],[4,'listen'],[6,'offer'],[3,'sort'],[7,'sit'],
+  [2,'mend'],[4,'mend'],[8,'mend']]
 const eye = new Vector3(-197,8,94), far = new Vector3(0,80,0)
+const repairFrames = new Map()
 batch.at(-197,6.5,94,1.1,()=>poses.forEach(([version,pose],i)=>{
-  batch.at(i-4,0,0,-i*.3,()=>resident(batch,version,pose))
+  batch.at(i-4,0,0,-i*.3,()=>{
+    if (pose==='mend') repairFrames.set(version,batch.localFrame().invert())
+    resident(batch,version,pose)
+  })
 }))
 const mesh = batch.mesh('Saltport · street life test')
 const {position,normal} = mesh.geometry.attributes
@@ -24,11 +29,18 @@ assert.equal(position.array,fixed)
 assert.equal(position.version,0)
 assert.equal(batch.people.length,poses.length)
 
-const moving = new Uint8Array(fixed.length), joints = []
-for (const {torso,head,arm,pose,version} of batch.people) {
+const moving = new Uint8Array(fixed.length), joints = [], repairs = []
+for (const {torso,head,arm,repair,pose,version} of batch.people) {
   assert.equal(!!arm,pose==='bid')
+  assert.equal(!!repair,pose==='mend')
   moving.fill(1,torso,head.end)
   joints.push(head)
+  if (repair) {
+    const {sleeve,forearm,thread} = repair
+    joints.push(sleeve,forearm)
+    moving.fill(1,sleeve.start,thread+12)
+    repairs.push({...repair,inverse:repairFrames.get(version),low:1,high:0,reach:0,short:1,long:0})
+  }
   if (!arm) continue
   const socket = new Vector3().setFromMatrixPosition(arm[0].frame)
   const local = socket.applyMatrix4(head.frame.clone().invert())
@@ -58,6 +70,22 @@ for (let tick=0; tick<=360; tick++) {
       assert.ok(Math.abs(v.fromArray(normal.array,i).length()/32767-1)<.0001)
     }
   }
+  for (const job of repairs) {
+    const {tip,thread,inverse} = job
+    // 检查梭尖穿入的是空眼，出梭后才侧移收线。绳根不动，梭眼与梭尖保持定距。
+    const point = v.fromArray(p,tip).applyMatrix4(inverse)
+    job.low = Math.min(job.low,point.y)
+    job.high = Math.max(job.high,point.y)
+    job.reach = Math.max(job.reach,point.x)
+    if (point.y<.663) assert.ok(Math.abs(point.x-.037)/.037+Math.abs(point.z-.457)/.03<.75)
+    for (let i=thread; i<thread+6; i++) assert.equal(p[i],fixed[i],'线根离开网结')
+    const before = v.fromArray(fixed,tip).distanceTo(w.fromArray(fixed,thread+6))
+    const after = v.fromArray(p,tip).distanceTo(w.fromArray(p,thread+6))
+    assert.ok(Math.abs(before-after)<.00005,'梭眼脱线')
+    const length = v.fromArray(p,thread).distanceTo(w.fromArray(p,thread+9))
+    job.short = Math.min(job.short,length)
+    job.long = Math.max(job.long,length)
+  }
   const [a,b] = batch.people.slice(2,4).map(({head})=>p[head.start+1]-fixed[head.start+1])
   headDifference = Math.max(headDifference,Math.abs(a-b))
 }
@@ -67,7 +95,13 @@ for (const {head,arm} of batch.people) {
   assert.ok(peaks.get(head)>.02 && peaks.get(head)<.18)
   if (arm) assert.ok(peaks.get(arm[1])>.5 && peaks.get(arm[1])<mesh.userData.motionRadius)
 }
-assert.ok(position.updateRanges.length<=batch.people.length+joints.length,'未绘制时上传区间持续堆积')
+assert.equal(repairs.length,3)
+for (const {forearm,low,high,reach,short,long} of repairs) {
+  assert.ok(low<.642 && high>.77 && reach>.21,'缺少下针、提梭或侧向收线')
+  assert.ok(short<.045 && long>.21,'收线长度不足')
+  assert.ok(peaks.get(forearm)<.4,'补网超出裁剪余量')
+}
+assert.ok(position.updateRanges.length<=batch.people.length+joints.length+repairs.length,'未绘制时上传区间持续堆积')
 assert.notEqual(position.array,fixed)
 assert.deepEqual(fixed,original,'步行碰撞顶点被覆盖')
 const version = position.version

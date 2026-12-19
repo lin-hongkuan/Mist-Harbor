@@ -3,7 +3,8 @@ import { Batch } from '../paint.ts'
 
 export type Posture = 'listen' | 'offer' | 'sort' | 'bid' | 'sit' | 'mend'
 export type Joint = {start: number, end: number, frame: Matrix4}
-type Resident = {version: number, pose: Posture, torso: number, head: Joint, arm?: [Joint, Joint]}
+export type Repair = {sleeve: Joint, forearm: Joint, tip: number, thread: number}
+type Resident = {version: number, pose: Posture, torso: number, head: Joint, arm?: [Joint, Joint], repair?: Repair}
 
 export class ResidentBatch extends Batch {
   readonly people: Resident[] = []
@@ -38,7 +39,7 @@ export function animateResidents(people: Resident[], mesh: Mesh) {
   const position = mesh.geometry.attributes.position as BufferAttribute
   const normal = mesh.geometry.attributes.normal as BufferAttribute
   const rest = position.array as Float32Array
-  const radius = people.some(person => person.arm) ? .85 : .18
+  const radius = people.some(person => person.arm) ? .85 : people.some(person => person.repair) ? .4 : .18
   mesh.userData.motionRadius = radius
   mesh.userData.residentCount = people.length
   mesh.geometry.boundingSphere!.radius += radius
@@ -69,9 +70,32 @@ export function animateResidents(people: Resident[], mesh: Mesh) {
     }
   }
 
-  const actors = people.map(({version, pose, torso, head, arm}) => {
+  function bindRepair({sleeve, forearm, thread}: Repair) {
+    const shoulder = bind(sleeve), elbow = bind(forearm)
+    const fixed = new Vector3().fromArray(rest,thread)
+    const width = new Vector3().fromArray(rest,thread+3).sub(fixed)
+    const original = normal.array.slice(thread,thread+12)
+    return (lift: number, draw: number) => {
+      // 先向上出梭，再向外展肘收线，回程先对准网眼才下针。
+      const upper = shoulder(-.15*draw,.13*draw)
+      const hand = elbow(-.49*lift+.05*draw,.62*draw,0,upper)
+      // 线根钉在网结，放出的另一端穿在梭眼里，只有这段线可改变长度。
+      for (let i=thread+6; i<thread+12; i+=3) {
+        v.fromArray(rest,i).applyMatrix4(hand).toArray(position.array,i)
+      }
+      if (lift || draw) {
+        v.sub(fixed).crossVectors(width,v).normalize()
+        for (let i=thread; i<thread+12; i+=3) normal.setXYZ(i/3,v.x,v.y,v.z)
+      } else normal.array.set(original,thread)
+      mark(position,thread+6,6)
+      mark(normal,thread,12)
+    }
+  }
+
+  const actors = people.map(({version, pose, torso, head, arm, repair}) => {
     const neck = new Vector3().setFromMatrixPosition(head.frame)
     const look = bind(head), shoulder = arm && bind(arm[0]), elbow = arm && bind(arm[1])
+    const mend = repair && bindRepair(repair)
     // 同款衣帽的邻居也有不同的节拍，不消耗街景共用的随机序列。
     const phase = MathUtils.euclideanModulo(neck.x * .73 + neck.z * 1.31 + version * 2.41, 2 * Math.PI)
     const working = pose === 'mend' || pose === 'sort'
@@ -96,7 +120,14 @@ export function animateResidents(people: Resident[], mesh: Mesh) {
       const nod = ease(Math.sin(beat * 1.43 + phase), .81, 1)
       const yaw = turn[pose] * glance + .038 * Math.sin(beat * 1.86)
       const pitch = (working ? .175 : pose === 'offer' ? .08 : .012) + .12 * nod + .032 * Math.sin(beat)
-      look(weight * pitch, weight * yaw, rise)
+      if (mend) {
+        const t = MathUtils.euclideanModulo(clock + phase*.83, 3.46 + phase*.082)
+        const lift = ease(t,.18,.96) * (1-ease(t,2.15,3.15))
+        const draw = ease(t,.63,1.64) * (1-ease(t,1.87,2.77))
+        mend(weight*lift, weight*draw)
+        const focus = .07+.24*draw+.02*glance - (version%4-1.5)*.166
+        look(weight*(.39-.13*lift+.025*nod),weight*focus,rise)
+      } else look(weight * pitch, weight * yaw, rise)
 
       if (shoulder && elbow) {
         // 叫价时先抬臂、再伸肘，略作停顿后收回。默认回放速度下每 7 至 10 秒一次。

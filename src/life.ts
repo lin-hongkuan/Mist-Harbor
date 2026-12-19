@@ -11,6 +11,7 @@ import { fishHall } from './life/market.ts'
 import { resident } from './life/residents.ts'
 import { residentGroup, ResidentBatch } from './life/residentMotion.ts'
 import { westVillage } from './life/westVillage.ts'
+import { highBank } from './life/highBank.ts'
 
 /** 街景居民仍在原有地块中合批，动作只跟随回放，不加入剧情角色。 */
 export function createLife(scene: Scene) {
@@ -74,5 +75,6 @@ export function createLife(scene: Scene) {
   for (const [key, row] of rows) crowd.add(row,'Saltport · street life ' + key)
   rows.clear()
   westVillage(scene)
+  highBank(scene)
   return crowd.update
 }

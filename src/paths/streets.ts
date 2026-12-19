@@ -33,6 +33,29 @@ function arch(b:Batch,x:number,y:number,z:number,yaw:number) {
   })
 }
 
+// 直梯的内角突出于泵房通道的延长线。由此角向外分扇铺石，
+// 不让条带对角线越出凹角，水平铺面和下面的承台用同一圈边界。
+function pumpLanding(b:Batch,stair:Strip,exit:Strip) {
+  const inside=stair.point(1,stair.half), near=stair.point(1,-stair.half)
+  const far=exit.point(0,-exit.half), end=exit.point(0,exit.half)
+  const rim=[inside,end,far,near]
+  b.face(rim.map(p=>move(p,-.012)),0x463f37)
+  for(const [a,c] of [[near,far],[end,inside]]) {
+    b.face([a,c,move(c,-.49),move(a,-.49)],[0x635849,0x635849,0x393331,0x393331])
+  }
+  // 内侧的扇心是一块整石。外环在灰缝处露出低 12 毫米的承台。
+  const ring=[end,along(end,far,.5),far,along(far,near,.33),along(far,near,.66),near]
+  const hub=ring.map(p=>along(inside,p,.36))
+  b.face([inside,hub[0],hub[2],hub[5]],0x73675a)
+  for(let i=0;i<ring.length-1;i++){
+    const a=along(ring[i],ring[i+1],i?.009:0)
+    const c=along(ring[i+1],ring[i],i===ring.length-2?0:.009)
+    const color=shade(0x706454,.95+.051*Math.sin(i*2.41))
+    b.face([along(inside,a,.366),a,c,along(inside,c,.366)],
+      [shade(color,.84),color,shade(color,1.09),color])
+  }
+}
+
 function bank(b: Batch) {
   paved(b,routes.c01.slice(1,5),1.82,0x706353)
   const south=routes.c02.slice(5,8), north=routes.c02.slice(11,-1)
@@ -40,10 +63,9 @@ function bank(b: Batch) {
   // 北端转向泵房的石坪先接齐整幅梯脚，再向东转弯。
   // 若踏步也跟着斜接，西侧末两级和栏杆会伸进船厂路。
   const stair=course(north.slice(0,2),1.914)[0]
-  const [,turn,exit]=course(north,1.914)
-  const landing:Strip={...turn,point:(t,side=0,h=0)=>
-    along(stair.point(1,side,h),turn.point(1,side,h),t)}
-  pavingStrips(b,[stair,landing,exit],0x675d51)
+  const exit=course(north,1.914)[2]
+  pavingStrips(b,[stair,exit],0x675d51)
+  pumpLanding(b,stair,exit)
   wall(b,course(south,1.822)[1],1,.263)
   wall(b,course(north.slice(0,2),1.953)[0],-1,.174)
   arch(b,-59.02,2.746,14.76,.487)

@@ -1,7 +1,7 @@
 import { Matrix4 } from 'three'
 import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
-import { ResidentBatch, type Joint, type Posture } from './residentMotion.ts'
+import { ResidentBatch, type Joint, type Posture, type Repair } from './residentMotion.ts'
 
 // The cloth shapes are cut from irregular sections, including the jaw and the
 // crown of the cap. The silhouettes are scenery, with no replay identity.
@@ -21,6 +21,51 @@ function cut(b: Batch, levels: Section[], pigment: number) {
     last = ring
   }
   b.face(last.reverse(), pigment)
+}
+
+// 网的上半段搭在膝头，在左手下折向小腿。第六排的第七列留空，供梭尖穿过。
+const knot: XYZ = [.074, .657, .457]
+const eyelet: XYZ = [.052, .689, .45]
+function lapNet(b: Batch) {
+  const profile = [[.594,.273],[.59,.304],[.591,.335],[.607,.364],[.628,.394],[.649,.425],
+    [.657,.457],[.636,.486],[.6,.503],[.56,.511],[.522,.519],[.486,.524],[.445,.529]]
+  function point(i: number, j: number): XYZ {
+    const [y,z] = profile[j], side = (i-6)/6
+    const fall = Math.max(0, Math.abs(side)-2/3)
+    return [.037*(i-6), y-fall*.115, z + .012*fall + Math.max(0,j-7)*.003*Math.sin(i*1.1)]
+  }
+  const shift = ([x,y,z]: XYZ, dx: number, dy = 0, dz = 0): XYZ => [x+dx,y+dy,z+dz]
+  for (let j=0; j<profile.length; j++) for (let i=j%2; i<=12; i+=2) {
+    const a = point(i,j)
+    if (j) for (const d of [-1,1]) {
+      if (i+d<0 || i+d>12) continue
+      const c = point(i+d,j-1), r = i===0 || i===12 ? .004 : .0028
+      b.face([shift(a,-r),shift(a,r),shift(c,r),shift(c,-r)],d>0?0x627f72:0x97a48b)
+    }
+    if ((j===0 || j===12) && i<12) {
+      const c = point(i+2,j)
+      b.face([a,c,shift(c,0,.008,.004),shift(a,0,.008,.004)],0x93734b)
+    }
+    if ((j>=3 && (i+j)%4===0) || j===6) {
+      const r = j===6 ? .008 : .005
+      b.face([shift(a,-r),shift(a,0,r,r),shift(a,r),shift(a,0,-r,-r)],j===6?0xc39b66:0x596857)
+    }
+  }
+}
+
+// 梭柄穿过拳心，尖端在下针原位略低于网面。木梭和绕线与手掌共用前臂变换。
+function shuttle(b: Batch) {
+  const tip: XYZ = [.028,.638,.461], end: XYZ = [.132,.853,.455]
+  const l: XYZ = [.04,.697,.449], r: XYZ = [.07,.683,.449]
+  const ridge: XYZ = [.055,.69,.461]
+  b.face([tip,l,ridge],0xe0b376)
+  b.face([tip,ridge,r],0x9b5e38)
+  b.face([tip,r,l],0xb87847)
+  b.beam(eyelet,end,.018,0xd49a55)
+  for (const t of [.16,.21,.26,.79,.84,.89]) {
+    const x=.052+.08*t, y=.689+.164*t, z=.45+.005*t+.009
+    b.face([[x-.013,y+.004,z],[x+.011,y-.008,z],[x+.014,y-.002,z],[x-.01,y+.01,z]],0xf1d295)
+  }
 }
 
 // Face local +Z. The apron, kerchief, longer oilskin and cuffs separate the
@@ -44,6 +89,7 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
     start, end: b.cursor, frame: b.localFrame().multiply(new Matrix4().makeTranslation(...pivot)),
   })
   let arm: [Joint, Joint] | undefined
+  let repair: Repair | undefined
   for (const side of [-1, 1]) {
     const knee: XYZ = [side * .116, seated ? .502 : h * .284, seated ? .386 : .026 - side * handed * .044]
     const step = (seated ? .37 : .014) - side * handed * (.064 + .012 * (version % 4))
@@ -75,6 +121,12 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
       hand[1] = .653 + side * handed * .023
       hand[2] -= .071 * (side === handed ? 1 : 0)
     }
+    const sewing = pose === 'mend' && side === 1
+    if (pose === 'mend') {
+      hand[0] = sewing ? .115 : -.122
+      hand[1] = sewing ? .779 : .704
+      hand[2] = sewing ? .397 : .388
+    }
     if (pose === 'sort') {
       hand[1] += side * handed * .042
       hand[2] += side * handed * .076
@@ -88,11 +140,16 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
     }
     const grip: XYZ = [hand[0] - side * .013, hand[1] + (pose === 'listen' ? -.097 :
       pose === 'bid' && side === handed ? .098 : -.024), hand[2] + (pose === 'listen' ? .034 : .1)]
+    if (pose === 'mend') {
+      grip[0] = sewing ? .076 : -.074
+      grip[1] = sewing ? .753 : .674
+      grip[2] = sewing ? .472 : .468
+    }
     const upper = b.cursor
     const socket: XYZ = [side * (broad - .017), shoulder - .063, lean]
     b.tube(socket,
       [elbow[0], elbow[1] - .037, elbow[2]], .088, coat, .067, 6)
-    const sleeve = pose === 'bid' && side === handed ? joint(upper, socket) : undefined
+    const sleeve = (pose === 'bid' && side === handed) || sewing ? joint(upper, socket) : undefined
     const lower = b.cursor
     b.tube([elbow[0], elbow[1], elbow[2] - .039], hand, .077, shade(coat, .91), .049, 6)
     const cuff = (f: number): XYZ => [hand[0] + (elbow[0] - hand[0]) * f, hand[1] + (elbow[1] - hand[1]) * f,
@@ -100,7 +157,17 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
     b.tube(cuff(.179), cuff(-.028), .059, shade(coat, .702), .054, 5)
     b.tube(hand, grip, .047, face, .033, 5)
     // 两段袖管略有搭接，关节取搭接中心。袖口与手掌随前臂整体转动。
-    if (sleeve) arm = [sleeve, joint(lower, [elbow[0], elbow[1] - .0185, elbow[2] - .0195])]
+    if (sleeve) {
+      const pivot: XYZ = [elbow[0], elbow[1] - .0185, elbow[2] - .0195]
+      if (sewing) {
+        const tip = b.cursor
+        shuttle(b)
+        const forearm = joint(lower, pivot)
+        repair = {sleeve, forearm, tip, thread: b.cursor}
+        const edge = ([x,y,z]: XYZ, d: number): XYZ => [x+d,y,z+d*.6]
+        b.face([edge(knot,-.002),edge(knot,.002),edge(eyelet,.002),edge(eyelet,-.002)],0xe0bd79)
+      } else arm = [sleeve, joint(lower, pivot)]
+    }
   }
   if (pose === 'offer') {
     b.box(0, 1.127, .452, .374, .106, .176, version % 2 ? 0xc6a982 : 0xb3a589)
@@ -144,15 +211,12 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
     if (version % 3 === 1) b.face([[-.101, .226, -.038], [.102, .226, -.048], [.066, -.02, -.159]], cap)
     if (version % 3 === 2) cut(b, [[.179, .107, .119, .005], [.21, .107, .119, .005]], shade(cap, .74))
     if (b instanceof ResidentBatch) {
-      b.people.push({version, pose, arm, torso, head: joint(head, [0, .052, .023])})
+      b.people.push({version, pose, arm, repair, torso, head: joint(head, [0, .052, .023])})
     }
   })
   if (seated) {
     b.box(0, .422, 0, .445, .056, .374, 0x795540)
     for (const x of [-.148, .148]) b.box(x, .171, 0, .066, .449, .307, 0x573e32)
-    if (pose === 'mend') {
-      b.face([[-.247, .562, .21], [-.091, .74, .419], [.159, .717, .424], [.25, .54, .228]], 0x4f6255)
-      b.beam([.096, .69, .421], [.038, .85, .471], .019, 0xc29462)
-    }
+    if (pose === 'mend') lapNet(b)
   }
 }
