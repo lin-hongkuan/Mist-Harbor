@@ -251,6 +251,51 @@ function workingFace(region:(p:XZ)=>Batch,poly:XZ[],posts:Landing[],fingers:Stri
   }
 }
 
+// 滑道横穿滨岸路。石板按实际街面收坡，木板端头用埋入式扁铁压住。
+// 分缝下保留整片承重层，缝宽不影响旅人落脚。
+function crossingApron(b:Batch,s:Strip,length:number,bays:number,top:(x:number)=>number) {
+  const radius=s.wide/2, pitch=length/bays
+  for(const sign of [-1,1]){
+    const lip=(u:number)=>point(s.at(u,sign*radius),top(u)+.195)
+    const toe=(u:number)=>{
+      const xz=s.at(u,sign*(radius+2.1))
+      return point(xz,terrainHeight(...xz)+.036)
+    }
+    for(let j=0;j<bays;j++){
+      const a=j*pitch,d=(j+1)*pitch
+      const inner=lip(a),outer=lip(d),left=toe(a),right=toe(d)
+      b.face([inner,left,right,outer],0x50483e)
+      const at=(u:number,v:number,dy=.018):XYZ=>{
+        const x=mix(a,d,u), base=mix(inner[1],outer[1],u),street=mix(left[1],right[1],u)
+        return point(s.at(x,sign*(radius+v)),mix(base,street,v/2.1)+dy)
+      }
+      const cut=j%2?[.097,.498,1.26,2.1]:[.097,.876,1.69,2.1]
+      for(let k=1;k<cut.length;k++){
+        const l=cut[k-1]+.006,r=cut[k]-.006
+        const tone=shade(0x94816a,.94+.075*Math.sin(j*7.31+4.29*k+sign))
+        b.face([at(.017,l),at(.017,r),at(.983,r),at(.983,l)],
+          [shade(tone,.91),tone,shade(tone,1.065),tone])
+        b.face([at(.017,l),at(.983,l),at(.983,l,0),at(.017,l,0)],slate)
+      }
+      // 三块木板共用一段护铁，硬边留一线磨亮的倒角。
+      const l=j%3===0?.021:0,r=j%3===2?.979:1
+      b.face([at(l,0),at(l,.084),at(r,.084),at(r,0)],[iron,0x66584b,0x54483e,iron])
+      b.face([at(l,.084),at(l,.095,.011),at(r,.095,.011),at(r,.084)],0xb29b7a)
+      for(const x of [.185,.815]){
+        const head=Array.from({length:6},(_,i)=>{
+          const a=i*Math.PI/3
+          return at(x+.018*Math.sin(a)/pitch,.042+.018*Math.cos(a),.024)
+        })
+        b.face(head,[0xb29873,0x867467,0x685950,iron,iron,0x938276])
+      }
+      if(!j||j===bays-1){
+        const u=j===0?0:1,p=at(u,2.1),q=at(u,0)
+        b.face([q,p,[p[0],p[1]-.5,p[2]],[q[0],q[1]-.895,q[2]]],slate)
+      }
+    }
+  }
+}
+
 /** The launching ways stay above the quay until the rails are clear of the
  * masonry, then disappear under water. A cradle stands level between them. */
 function slip(b:Batch,s:Strip) {
@@ -290,17 +335,8 @@ function slip(b:Batch,s:Strip) {
       b.face([plank(a,z0),plank(a,z1),plank(d,z1),plank(d,z0)],timber)
       for(const u of [a,d])b.face([plank(u,z0),plank(u,z1),atY(u,z1),atY(u,z0)],tarWood)
     }
-    for(const side of [-1,1]){
-      const toe=(u:number)=>point(at(u,side*(r+2.1)),terrainHeight(...at(u,side*(r+2.1)))+.036)
-      const edge=(u:number)=>atY(u,side*r,.195)
-      const end=(j+1)*crossing/bays
-      b.face([edge(a),toe(a),toe(end),edge(end)],[slate,ash,ash,slate])
-      if(!j||j===bays-1){
-        const u=j===0?0:end, p=toe(u)
-        b.face([edge(u),p,[p[0],p[1]-.5,p[2]],atY(u,side*r,-.7)],slate)
-      }
-    }
   }
+  if(bays)crossingApron(b,s,crossing,bays,top)
   for(let j=0;j<6;j++){
     const u=crest-1.872+j*.936
     const y=3.884
