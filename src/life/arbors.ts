@@ -1,3 +1,4 @@
+import type { Scene } from 'three'
 import { fruitTrees, shadeTrees, skyline } from '../terrain/yards.ts'
 import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
@@ -11,6 +12,44 @@ import { crownSpace, onApproach } from './clearance.ts'
 const bark = 0x584437
 const leaf = [0x5d6b40,0x364c42,0x676536,0x3f533e,0x4e6447,0x6b793d]
 const pear = [0x76783f,0x876432,0x776637,0x5d6c40,0x927340]
+
+/** 盐街和桥头。每片以中心及两个半轴定位，在木桥检修通道和门阶外收口。 */
+export function harborGardens(scene:Scene) {
+  const b=new Batch(10631)
+  const clumps=[
+    // 旧盐街石阶之间的土坡，避开仓门和石廊。
+    [-71.98,31.4,.87,.57],[-67.47,30.37,.83,.51],[-65.58,30.42,.53,.38],
+    [-60.74,30.82,.48,.24],[-59.58,30.7,.73,.23],[-53.45,32.38,.37,.4],
+    [-50.27,26.72,.54,.27],[-56.02,23.91,1.17,.6],[-54.22,23.64,.5,.34],
+    [-60.4,34.16,.31,.55],
+    // 南岸沿河有风，贴水一带只留低草。
+    [-72.3,15.7,.81,.12],[-77,15.94,1.31,.25],[-79.41,16.08,.53,.36],
+    [-77.18,23.21,.83,.44],[-73.51,22.91,.63,.41],[-74,23.62,.81,.43],
+    // 泵房前庭和北侧桥基。
+    [-71.16,-9.04,1.17,.51],[-75.59,-8.77,.97,.47],[-72.36,-7.24,.73,.55],
+    [-62.71,-9.53,1.16,.33],[-63.21,-8.51,.49,.48],[-63.34,-13.82,.73,.36],
+    [-65.32,-15.94,.66,.61],[-68.21,-16.63,1.21,.41],[-70.83,-16.97,.41,.28],
+  ]
+  for(const [i,[x,z,w,d]] of clumps.entries()) {
+    const sheltered=z>19||z<0
+    const n=8+Math.ceil(w*d*15), phase=6.28*b.rng()
+    const petal=[0xd9aa59,0xc87d71,0xd4c799,0xe2c184][i%4]
+    for(let j=0;j<n;j++) {
+      const a=phase+2.4*j,r=Math.sqrt(j/n)
+      const u=x+w*r*Math.cos(a),v=z+d*r*Math.sin(a),h=terrainHeight(u,v)
+      const rise=Math.max(...[.24,-.24].flatMap(s=>[
+        Math.abs(terrainHeight(u+s,v)-h),Math.abs(terrainHeight(u,v+s)-h)]))
+      if(rise>.32||h<1.38)continue
+      const shrub=sheltered&&!j&&rise<.23
+      const size=shrub?.45+.19*b.rng():(.19+.27*b.rng())*(1-.31*r)
+      if(onApproach(u,v,size+.075,true))continue
+      if(shrub)gorse(b,[u,h-.043,v],size,terrainHeight)
+      else if(j%4===1&&rise<.19)thrift(b,[u,h-.019,v],size,petal)
+      else reeds(b,[u,h-.014,v],size,terrainHeight)
+    }
+  }
+  scene.add(b.mesh('Surveyed rock and harbour terraces · sea thrift'))
+}
 
 // Long, sloping shoulders shelter a dark hollow beneath the limb. Break
 // the outer edge into hanging sprays, with gaps between adjacent forks.

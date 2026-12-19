@@ -1,7 +1,7 @@
 import type { Scene } from 'three'
 import { site } from './site.ts'
 import { terrainHeight } from './terrain.ts'
-import { streetTrees } from './life/arbors.ts'
+import { harborGardens, streetTrees } from './life/arbors.ts'
 import { court } from './life/courts.ts'
 import { civic } from './life/civic.ts'
 import { lanes } from './life/lanes.ts'
@@ -76,5 +76,6 @@ export function createLife(scene: Scene) {
   rows.clear()
   westVillage(scene)
   highBank(scene)
+  harborGardens(scene)
   return crowd.update
 }

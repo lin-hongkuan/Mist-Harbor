@@ -3,7 +3,7 @@ import type { XYZ } from '../atlas.ts'
 import { site } from '../site.ts'
 import { terrainHeight } from '../terrain.ts'
 import { Batch, shade } from '../paint.ts'
-import type { RoadBed } from './junctions.ts'
+import { roadLift, type RoadBed } from './junctions.ts'
 import { course, move } from './course.ts'
 import { overCulvert } from './culvert.ts'
 
@@ -41,19 +41,26 @@ export function stoneCourses(material:MeshLambertMaterial) {
         // 石面和路沿分别取样。混合两个坐标系会把边界的石缝拉成锯齿。
         bool side=inset<walk;
         vec2 pitch=side ? vec2(.77,walk) : vec2(.34,.62);
-        vec2 paving=vec2(vStreet.x,side ? inset : vStreet.y)/pitch;
+        vec2 local=vec2(vStreet.x,side ? inset : vStreet.y);
+        // 石匠留下的边沿和水磨缺口沿街道坐标固定，不随相机移动。
+        vec2 worn=sin(local.yx*15.7+sin(local*8.4))+sin(local.yx*29.1+local*3.2)*.47;
+        vec2 paving=(local+worn*(side?.0012:.0035))/pitch;
         vec2 fw=pixel/pitch;
         if(!side)paving.y+=mod(floor(paving.x),2.)*.5;
         vec2 cell=floor(paving);
         float salt=fract(52.982*fract(dot(cell,vec2(.06711056,.00583715))));
         vec2 joint=(.5-abs(fract(paving)-.5))*pitch;
         vec2 edge=1.-smoothstep(vec2(.0),vec2(.016)+pixel*.5,joint);
-        float cut=max(edge.x,edge.y);
+        float chamfer=1.-smoothstep(.004,.019+.014*salt+.38*(pixel.x+pixel.y),joint.x+joint.y);
+        float cut=max(chamfer,max(edge.x,edge.y));
         float close=1.-smoothstep(.12,.64,max(fw.x,fw.y));
-        float lip=(1.-smoothstep(.012,.037,min(joint.x,joint.y)))*(1.-cut);
-        float value=1.+((salt-.5)*.207-.30*cut+.061*lip)*close;
+        vec2 rim=(1.-smoothstep(vec2(.011),vec2(.034)+pixel*.5,joint))*(1.-cut);
+        float lip=dot(rim,sign(.5-fract(paving))*vec2(.097,.065));
+        float value=1.+((salt-.5)*.286-.38*cut+lip)*close;
         value*=1.-.36*gutter;
         vec3 stone=mix(diffuseColor.rgb,vec3(.326,.273,.208),curb*.70);
+        stone*=1.+vec3(.112,.012,-.123)*(salt-.5)*close;
+        stone*=mix(vec3(1.),vec3(.836,.91,.965),gutter);
         diffuseColor.rgb=stone*value;
       }
     `)
@@ -121,6 +128,44 @@ export function shorePaths(bed:RoadBed,gaps:XYZ[]) {
   }
 }
 
+// 把铸铁箅子嵌进街沿排水带。按纵横坡拟合一块刚性铁板，
+// 碰到坡折则让开，避免铁条的一端悬起或没入石板。
+function grate(b:Batch,x:number,z:number,dx:number,dz:number) {
+  const point=(u:number,v:number)=>[x+dx*u-dz*v,z+dz*u+dx*v] as const
+  const level=(u:number,v:number)=>terrainHeight(...point(u,v))
+  const h=level(0,0), a=(level(.3,0)-level(-.3,0))/.6,c=(level(0,.126)-level(0,-.126))/.252
+  for(let i=-6;i<=6;i++)for(let j=-4;j<=4;j++){
+    const u=i*.05,v=j*.0315
+    if(Math.abs(level(u,v)-h-a*u-c*v)>.003)return
+  }
+  const at=(u:number,v:number,y:number):XYZ=>{
+    const [m,n]=point(u,v)
+    return [m,h+roadLift+a*u+c*v+y,n]
+  }
+  const plate=(l:number,r:number,back:number,front:number,y:number,tone:number,depth:number)=>{
+    masonry(b,at(l,back,y),at(l,front,y),at(r,front,y),at(r,back,y),tone,depth)
+  }
+  plate(-.30,.30,-.126,.126,.0045,0x272727,.021)
+  const frame=0x665b50
+  for(const sign of [-1,1]){
+    const x=sign*.274,z=sign*.106
+    plate(x-.018,x+.018,-.118,.118,.013,frame,.009)
+    plate(-.256,.256,z-.012,z+.012,.013,frame,.009)
+    for(const edge of [-.085,.085]) {
+      const peak=at(x,edge,.02)
+      const rim=(j:number)=>at(x+.013*Math.cos(j*Math.PI/3),edge-.013*Math.sin(j*Math.PI/3),.0125)
+      for(let j=0;j<6;j++)b.face([peak,rim(j),rim(j+1)],0x948066)
+    }
+  }
+  for(let j=-4;j<=4;j++){
+    const x=j*.054
+    b.face([at(x-.015,-.094,.012),at(x-.015,.094,.012),at(x+.015,.094,.012),
+      at(x+.015,-.094,.012)],j%3?0x6c6860:0x7a6c59)
+    for(const side of [-1,1])b.face([at(x+side*.015,-.094,.012),at(x+side*.015,.094,.012),
+      at(x+side*.021,.094,.0045),at(x+side*.021,-.094,.0045)],0x484442)
+  }
+}
+
 export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],gaps:XYZ[]) {
   if(r.width<3.4)return
   const line=r.points.map(([x,z]):XYZ=>[x,0,z])
@@ -161,6 +206,11 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
           masonry(b!,pt(left,inner,.15),pt(right,inner,.15),pt(right,outer,.15),pt(left,outer,.15),stone,.245)
         }
         kerb(u,v,0)
+        if(i>=2&&i<count-2&&i%11===(side>0?5:9)){
+          const [a,,c]=p(0),[m,,n]=p(1)
+          const [x,,z]=p(t,side*(inner-.165))
+          if(!crossing(x,z,r))grate(b,x,z,(m-a)/run,(n-c)/run)
+        }
         // Short blocks back the uphill shoulder. Keep frontage paths open.
         const [a,,c]=p(t,w*side)
         const [m,,n]=p(t,(w+1.25)*side)
