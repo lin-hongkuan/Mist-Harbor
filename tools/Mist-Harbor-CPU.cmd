@@ -14,4 +14,4 @@ if not exist "%page%" (
   pause
   exit /b 1
 )
-start "" /belownormal "%browser%" --user-data-dir="%LOCALAPPDATA%\AstraMistHarbor\SoftwareViewer" --no-first-run --no-default-browser-check --disable-extensions --disable-background-networking --disable-sync --use-gl=angle --use-angle=swiftshader --disable-gpu-compositing --disable-gpu-rasterization --disable-accelerated-video-decode --disable-accelerated-video-encode --app="file:///%page:\=/%?renderer=cpu&study=gouache&mode=walk"
+start "" /belownormal "%browser%" --user-data-dir="%LOCALAPPDATA%\AstraMistHarbor\SoftwareViewer" --no-first-run --no-default-browser-check --disable-extensions --disable-background-networking --disable-sync --disable-gpu --disable-accelerated-2d-canvas --use-gl=angle --use-angle=swiftshader --disable-gpu-compositing --disable-gpu-rasterization --disable-accelerated-video-decode --disable-accelerated-video-encode --app="file:///%page:\=/%?renderer=cpu&study=gouache&mode=walk"

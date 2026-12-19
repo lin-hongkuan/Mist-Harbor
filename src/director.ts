@@ -4,6 +4,7 @@ import { cells, mounts, type XYZ } from './atlas.ts'
 import type { Frame, Replay, ReplayEvent } from './replayTypes.ts'
 import type { Locate } from './ensemble.ts'
 import { clinicShot } from './clinicShots.ts'
+import { passageTimes } from './captions.ts'
 
 export type Shot={ name:string; eye:Vector3; aim:Vector3; fov:number }
 export const shot=(name:string,eye:XYZ,aim:XYZ,fov=40):Shot=>({name,eye:new Vector3(...eye),aim:new Vector3(...aim),fov})
@@ -237,13 +238,14 @@ export function direct(replay:Replay) {
       if (m?.target_id==='medic') {
         // 提箱后跟着父女由右向左穿过跳板，再从船尾看两人转身落座。
         const age=boarded?time-boarded.start:0
-        if(age>=.19&&m.to_cell==='wharf'&&frame.items.child?.holder.id==='evac_boat'){
-          if(age<.756)return dolly(
+        const {board,bench,seated}=passageTimes
+        if(age>=board&&m.to_cell==='wharf'&&frame.items.child?.holder.id==='evac_boat'){
+          if(age<bench)return dolly(
             shot('内港跳板',[-51.1,5.12,11.29],[-45.86,3.06,12.39],38),
-            shot('内港跳板',[-50.52,4.36,10.63],[-46.62,2.99,9.08],40),(age-.19)/.566)
+            shot('内港跳板',[-50.52,4.36,10.63],[-46.62,2.99,9.08],40),(age-board)/(bench-board))
           return dolly(
             shot('船尾长椅',[-45.65,4.34,11.88],[-47.24,2.91,8.93],46),
-            shot('船尾长椅',[-46.15,4.05,10.4],[-47.76,3,7.89],44),(age-.756)/.454)
+            shot('船尾长椅',[-46.15,4.05,10.4],[-47.76,3,7.89],44),(age-bench)/(seated-bench))
         }
         return focus('medic',locate,[-5.2,3.18,-2.91],1.13,'内港码头',36)
       }
@@ -262,10 +264,10 @@ export function direct(replay:Replay) {
       if (m.path.includes('c12')) {
         // 父女下船后接回医护的栈道镜头。浮码头与内港的行走方向相反。
         const age=landed?time-landed.start:-1
-        if(age>=0&&age<1.575&&gangway&&time>=gangway.start&&frame.items.child?.holder.id==='hospital_dock')
+        if(age>=0&&age<passageTimes.landed&&gangway&&time>=gangway.start&&frame.items.child?.holder.id==='hospital_dock')
           return dolly(
             shot('医院浮码头',[75.1,4.78,19.5],[77.32,2.02,23.85],43),
-            shot('医院浮码头',[69.9,4.45,20.3],[73.78,2.02,25.2],41),age/1.575)
+            shot('医院浮码头',[69.9,4.45,20.3],[73.78,2.02,25.2],41),age/passageTimes.landed)
         if(f<.315) return focus(id,locate,[5.5,4.31,-7.77],.95,'沿岸高栈道',37)
         if(f<.615) return focus(id,locate,[-3.4,2.44,-6.31],1.16,'崖侧栈道',38)
         if(f<.84) {

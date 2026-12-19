@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import {Matrix4, PerspectiveCamera, Ray, Triangle, Vector3} from 'three'
 import {direct} from '../src/director.ts'
+import {screenCaption} from '../src/captions.ts'
 import {part} from '../src/assets.ts'
 import {anchor,deck} from '../src/blocking.ts'
 
@@ -62,6 +63,13 @@ export function checkBoarding({replay,assets,cast,pose,rig,joint}){
       if(i>=0){
         const shot=view(frame,cast.locate,false)
         if(cuts.at(-1)!==shot.name)cuts.push(shot.name)
+        const caption=screenCaption(replay,frame.eventIndex,frame.time,shot.name)
+        const actor=shot.name==='内港跳板'?'father':shot.name==='船尾长椅'?'child':
+          shot.name==='医院浮码头'?(frame.time<time+.8?'child':'father'):'medic'
+        assert.equal(caption?.event.actor,actor,shot.name+' 字幕与镜头人物不一致')
+        assert.equal(screenCaption(replay,frame.eventIndex,frame.time).event.actor,'medic','事件游标被改写')
+        assert.ok(caption.start<=frame.time+1e-8&&caption.span>0)
+        if(actor!=='medic')assert.equal(caption.event.action,time===start?'board_person':'disembark_person')
         if(['内港跳板','船尾长椅','医院浮码头'].includes(shot.name)){
           camera.position.copy(shot.eye)
           camera.lookAt(shot.aim)

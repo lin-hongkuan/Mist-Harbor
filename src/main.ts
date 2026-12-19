@@ -25,6 +25,7 @@ import { Transport } from './transport.ts'
 import { staging } from './blocking.ts'
 import { icon as originalIcon } from './icons.ts'
 import { chapterName,describe,numberOf,readingBlocks,stamp } from './words.ts'
+import { screenCaption } from './captions.ts'
 import { actors,landmarks,subjects } from './director.ts'
 import { arrivals } from './visitor/walk.ts'
 import { study, gouache } from './weather/gouache.ts'
@@ -317,13 +318,11 @@ function update() {
     })
   }
   const {camera}=world
-  // Several actions can share the same clock tick. Keep the timeline on
-  // the event cursor but caption the subject actually visible in the shot.
-  const event=camera.mode==='cinematic'&&!player.individual
-    ? screenEvent(film,i,camera.label) : film.events[i]
+  const cue=screenCaption(film,i,time,camera.mode==='cinematic'&&!player.individual?camera.label:undefined)
   const caption=el('caption')
-  caption.hidden=!event || !['cinematic','event'].includes(camera.mode) || player.finished
-  if(event&&!caption.hidden) {
+  caption.hidden=!cue || !['cinematic','event'].includes(camera.mode) || player.finished
+  if(cue&&!caption.hidden) {
+    const {event,start,span}=cue
     if(caption.dataset.event!==event.id){
       caption.dataset.event=event.id
       caption.classList.toggle('lock-caption',['navigate_boat','lower_water','open_gate','close_gate'].includes(event.action))
@@ -335,9 +334,8 @@ function update() {
       const text=describe(event,film)+' · '+height+' m'
       if(el('lt-title').textContent!==text)el('lt-title').textContent=text
     }
-    const span=Math.max(event.inputs.gate ? .75 : .64,event.end-event.start)
-    el('lt-fill').style.width=(100*Math.min(1,(time-event.start)/span))+'%'
-    caption.style.opacity=String(Math.max(0,Math.min(1,(event.start+span-time)/.17)))
+    el('lt-fill').style.width=(100*Math.max(0,Math.min(1,(time-start)/span)))+'%'
+    caption.style.opacity=String(Math.max(0,Math.min(1,(start+span-time)/.17)))
   }
   const locationLabel=place(camera.label)
   if(el('place').textContent!==locationLabel)el('place').textContent=locationLabel
@@ -366,27 +364,6 @@ function update() {
   }
   for(const b of el('viewrail').querySelectorAll<HTMLButtonElement>('button[data-preset]'))
     b.classList.toggle('active',camera.mode==='free'&&b.title===locationLabel)
-}
-const inserts:Record<string,string>={
-  '北渠防洪闸':'close_gate','内港闸':'open_gate','内港闸 · 合拢':'close_gate',
-  '内港闸 · 越线':'navigate_boat','外湾闸 · 越线':'navigate_boat',
-  '随水下降':'lower_water','闸室水尺':'lower_water',
-  '后甲板':'load_cargo_onto_boat','外湾闸':'open_gate','外湾闸 · 合拢':'close_gate',
-  '引航灯':'activate_guidance_light','医院药柜':'accept_cargo','封航钟':'announce_closure',
-}
-function screenEvent(replay:Replay,i:number,view:string) {
-  const cursor=replay.events[i]
-  if(!cursor || view==='雾港 · 归航'||view==='旧盐港'||view==='船闸全景') return
-  const action=inserts[view]
-  if(action){
-    for(let j=i;j>=0&&replay.events[j].start===cursor.start;j--){
-      const e=replay.events[j]
-      if(e.action===action&&e.status==='applied')return e
-    }
-    return
-  }
-  if(view==='医院浮码头'&&cursor.actor==='medic')return
-  return cursor
 }
 function draw(dt:number) {
   syncWalkLayout()

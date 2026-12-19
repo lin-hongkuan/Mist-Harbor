@@ -84,7 +84,7 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   const gl=canvas.getContext('webgl2',{antialias:false,alpha:false,stencil:false})
   if(!gl)throw Error((en ? 'The scene requires WebGL 2, which is unavailable in this browser.' : '浏览器未提供 WebGL 2，未开始构建场景。'))
   if(software)checkBackend(gl)
-  const queue=drawQueue(gl)
+  const queue=drawQueue(gl,software)
   const renderer=new T.WebGLRenderer({canvas,context:gl,antialias:false,alpha:false,stencil:false})
   renderer.outputColorSpace=T.SRGBColorSpace
   renderer.toneMapping=T.NoToneMapping

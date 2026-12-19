@@ -10,7 +10,9 @@ const browser=await chromium.launch({
   ...(process.env.CHROME_PATH?{executablePath:process.env.CHROME_PATH}:{channel:'chrome'}),
   chromiumSandbox:true,
   ignoreDefaultArgs:['--enable-unsafe-swiftshader'],
-  args:['--use-gl=angle','--use-angle=swiftshader','--disable-gpu-compositing','--disable-gpu-rasterization'],
+  args:['--disable-gpu','--use-gl=angle','--use-angle=swiftshader','--disable-gpu-compositing',
+    '--disable-gpu-rasterization','--disable-accelerated-2d-canvas','--disable-accelerated-video-decode',
+    '--disable-accelerated-video-encode'],
 })
 try{
   const page=await browser.newPage({viewport:screen,screen,deviceScaleFactor:1,offline:true})
@@ -148,6 +150,31 @@ try{
   await page.waitForFunction(()=>window.harbor.world.camera.mode==='cinematic'&&!window.harbor.world.walk.body.visible)
   assert.deepEqual((await film()).cargo,first.cargo)
   if(await page.locator('#novel').isVisible())await press('b')
+  // 同一时刻有多位角色行动。画面字幕跟着镜头切换，时间轴保留医护的原事件。
+  for(const [time,view,person] of [[8.46,'内港跳板','沈柏川'],[9.04,'船尾长椅','沈小满'],
+      [24.16,'医院浮码头','沈小满'],[24.94,'医院浮码头','沈柏川'],[8.46,'内港跳板','沈柏川']]){
+    // 同一机位内跳读也要等到下一次绘制。进度条会先于人物姿势和字幕更新。
+    const previous=await page.locator('#time').evaluate((n,t)=>{
+      const frame=window.harbor.world.renderer.info.render.frame
+      n.value=String(t)
+      n.dispatchEvent(new Event('input',{bubbles:true}))
+      return frame
+    },time)
+    await page.waitForFunction(([t,v,frame])=>{
+      const {world,player}=window.harbor
+      return world.renderer.info.render.frame>frame&&Math.abs(player.frame.time-t)<.001&&
+        world.camera.label===v&&world.queue.available()
+    },[time,view,previous])
+    const caption=await page.evaluate(()=>({
+      title:document.querySelector('#lt-title').textContent,
+      event:document.querySelector('#current').textContent,
+      hidden:document.querySelector('#caption').hidden,
+      opacity:Number(document.querySelector('#caption').style.opacity),
+    }))
+    assert.ok(caption.title.includes(person)&&!caption.hidden&&caption.opacity>.5,JSON.stringify(caption))
+    assert.ok(caption.event.includes('许砚秋'),caption.event)
+  }
+  console.log('登船、落座和离船字幕正放、跳读与事件游标检查通过。')
   // Playwright 的 setViewportSize 会连 screen 一起缩小。这里只收起浏览器可用高度。
   const desktop=await page.context().newCDPSession(page)
   await desktop.send('Emulation.setDeviceMetricsOverride',{
