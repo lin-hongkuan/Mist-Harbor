@@ -10,6 +10,7 @@ import { allotment, clothes } from './life/gardens.ts'
 import { bin, creel } from './life/goods.ts'
 import { fishHall } from './life/market.ts'
 import { resident } from './life/residents.ts'
+import { westVillage } from './life/westVillage.ts'
 
 /** Static, west of the story. All poses are baked into scenery at construction;
  * the cast, soundtrack and timeline never receive a second set of actors. */
@@ -71,4 +72,5 @@ export function createLife(scene: Scene): void {
   civic(row)
   lanes(row)
   for (const [key, geometry] of rows) scene.add(geometry.mesh('Saltport · street life ' + key))
+  westVillage(scene)
 }

@@ -9,6 +9,7 @@ import { customsBridge } from './paths/bascule.ts'
 import { paving } from './paths/surface.ts'
 import { islandRoutes } from './paths/island.ts'
 import { arable } from './paths/crops.ts'
+import { cliffRails } from './paths/cliffRails.ts'
 
 /** Static surfaces are submitted by district. The time-varying actors and
  * public chart use the centre lines in walk.ts without importing the meshes. */
@@ -30,6 +31,7 @@ export function createPaths(scene: Scene) {
   const gaps=doorsteps(scene)
   islandRoutes(scene,surface,gaps)
   surface.finish(scene)
+  cliffRails(scene)
   // The replay and camera are free to jump. Refresh visibility from the
   // current lens rather than carrying forward a previous district choice.
   const groups=scene.children.slice(first).flatMap(mesh=>{
