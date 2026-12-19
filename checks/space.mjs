@@ -309,6 +309,16 @@ function capture(forward, step) {
     if (socket) assert.ok(socket.getWorldPosition(new Vector3()).distanceTo(cast.locate('medicine_box')) < 1e-6)
     for (const [id,p] of Object.entries(deck)) {
       if (frame.items[id].holder.id !== 'evac_boat') continue
+      // 交接事件先登记乘客，父女随后依次走过仍搭在码头上的跳板。
+      // 收板前两人必须到达原来的座位，航程中仍逐帧检查固定锚点。
+      if ((id==='father'||id==='child') && frame.items.evac_boat.holder.id==='wharf' &&
+          frame.items.evac_boat.state.gangway && (stage.sinceTransfer(frame,id)?.age??Infinity)<1.21) {
+        assert.equal(devices.gangway,1)
+        const {x,y,z}=assets.boat.worldToLocal(cast.locate(id).clone())
+        assert.ok(x>-4 && x<-1.2 && y>=1.199 && y<=1.322 && z>-.5 && z<5.31)
+        if(z>=1.79 && z<=4.32)assert.ok(Math.abs(x+1.85)<.12, id+' 登船时偏离跳板')
+        continue
+      }
       const local = vector(p)
       if (id === 'medicine_box') local.y += .203
       assert.ok(cast.locate(id).distanceTo(assets.boat.localToWorld(local)) < 1e-6, `${id} 离开了甲板锚点`)

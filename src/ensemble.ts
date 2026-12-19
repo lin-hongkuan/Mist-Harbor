@@ -8,6 +8,7 @@ import { lockLift, swellAt } from './weather/current.ts'
 import { lockLevel } from './lockLevel.ts'
 import { Batch } from './paint.ts'
 import { footing } from './footing.ts'
+import { crossing, gangwayFloor } from './boarding.ts'
 import type { WalkingSurface } from './visitor/surface.ts'
 
 function facing(id:Role,cell:string) {
@@ -37,7 +38,11 @@ export function ensemble(scene:Scene,models: Models,support?:WalkingSurface['sup
     const person=models.actor(id)
     person.body.scale.setScalar(id==='child' ? .73 : 1)
     scene.add(person.body)
-    return {id,phase:i*.397,legs:footing(person.body,support),...person}
+    const passage=id==='child'||id==='father'?{
+      on:crossing(id,person.body.scale.x,true,facing(id,'wharf')),
+      off:crossing(id,person.body.scale.x,false,facing(id,'hospital_dock')),
+    }:undefined
+    return {id,phase:i*.397,legs:footing(person.body,support),passage,...person}
   })
   const tracked=new Map<string,Vector3>()
   function record(key:string,point:Vector3) {
@@ -72,15 +77,20 @@ export function ensemble(scene:Scene,models: Models,support?:WalkingSurface['sup
     record('evac_boat',boat.position)
     const cargo=items.medicine_box
     const release=stage.sinceTransfer(frame,'medicine_box')
-    for (const {id,body,animate,phase,legs} of cast) {
+    for (const {id,body,animate,phase,legs,passage} of cast) {
       legs.reset()
       const item=items[id]
       body.visible=!!item
       if (!item) { tracked.delete(id); continue }
       const place=item.holder.id
-      const parent=place==='evac_boat'?boat:scene
-      if (body.parent!==parent) parent.add(body)
       const motion=movements.find(m=>m.target_id===id)
+      const ship=items.evac_boat
+      const transfer=passage&&!motion&&ship.state.moored?stage.sinceTransfer(frame,id):undefined
+      const step=passage&&transfer&&(
+        place==='evac_boat'&&transfer.from==='wharf'&&ship.holder.id==='wharf'?passage.on(transfer.age):
+        place==='hospital_dock'&&transfer.from==='evac_boat'&&ship.holder.id==='hospital_dock'?passage.off(transfer.age):undefined)
+      const parent=step||place==='evac_boat'?boat:scene
+      if (body.parent!==parent) parent.add(body)
       const carrying=cargo?.holder.id===id
       const grip=id==='engineer'&&!carrying ? stage.valveGrip(time) : 0
       const rest=(cell:string)=>{
@@ -102,6 +112,16 @@ export function ensemble(scene:Scene,models: Models,support?:WalkingSurface['sup
         const cycle=carrying?34/30/1.2:gait==='Run'?.70/2.48:1/1.42
         animate(gait,stride*cycle,0,blend>0?{...rest(cell),weight:blend}:undefined)
         legs.walk(grade,yaw,blend,blend?stage.incline(id,cell):undefined)
+      } else if (step) {
+        body.position.copy(step.position)
+        body.rotation.y=step.yaw
+        if (step.seat>0) {
+          animate('Idle',time+phase,0,{name:id==='child'?'SitChild':'Sit',t:time+phase,weight:step.seat})
+          legs.bench(step.seat)
+        } else {
+          animate('Walk',step.step,0,{name:'Idle',t:time+phase,weight:1-step.weight})
+          legs.walk(0,step.yaw,0,undefined,gangwayFloor)
+        }
       } else if (parent===boat) {
         if(carrying && id==='skipper') body.position.set(-2.30,1.20,-.84)
         else body.position.set(...deck[id])
@@ -109,11 +129,7 @@ export function ensemble(scene:Scene,models: Models,support?:WalkingSurface['sup
         if (carrying) animate('CarryIdle',time)
         else if (id==='skipper') animate('Helm',time)
         else if (id==='boatswain') animate('Levers',settings.west,settings.east)
-        else {
-          const age=stage.sinceTransfer(frame,id)?.age??Infinity
-          animate(id==='child'?'SitChild':'Sit',time+phase)
-          if (age<.36) legs.sit(1-MathUtils.smoothstep(age,0,.36))
-        }
+        else animate(id==='child'?'SitChild':'Sit',time+phase)
       } else {
         body.position.copy(anchor(place,id))
         body.rotation.y=facing(id,place)

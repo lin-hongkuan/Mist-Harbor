@@ -2,6 +2,9 @@ import { Quaternion, SkinnedMesh, Vector3, type Object3D } from 'three'
 import { part } from './assets.ts'
 import type { WalkingSurface } from './visitor/surface.ts'
 
+// tools/blender/people.py 中 Sit、SitChild 相对站姿的双踝中心偏移，单位为模型米。
+export const benchStep={father:.482,child:.422}
+
 // 剧情人物和旅人都使用网格的绑定姿态。脚跟和鞋尖分别受不同骨骼控制。
 export function shoeSoles(body:Object3D) {
   const mesh=body.getObjectByProperty('isSkinnedMesh',true) as SkinnedMesh
@@ -22,6 +25,8 @@ export function shoeSoles(body:Object3D) {
 // 只旋转踝关节的目标轨迹，坡度不传给躯干、药箱或角色定位点。
 export function footing(body:Object3D,support?:WalkingSurface['support']) {
   const pelvis=part(body,'Pelvis')
+  const mesh=body.getObjectByProperty('isSkinnedMesh',true) as SkinnedMesh
+  const child=mesh.name==='Role_child'
   const origin=new Vector3()
   const sole=shoeSoles(body)
   const legs=['L','R'].map(side=>{
@@ -33,7 +38,11 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
     const hip=new Vector3(),ankle=new Vector3(),a=new Vector3(),b=new Vector3()
     const thighQ=new Quaternion(),shinQ=new Quaternion(),footQ=new Quaternion()
     const normal=new Vector3(),axis=new Vector3(),bend=new Vector3(),change=new Quaternion()
-    function target(tilt:Quaternion,onLand:boolean) {
+    const sign=side==='L'?1:-1
+    const bind=mesh.skeleton.boneInverses[mesh.skeleton.bones.findIndex(bone=>bone===foot)]
+    const flat=new Quaternion().setFromRotationMatrix(bind).invert().normalize()
+      .premultiply(change.setFromAxisAngle(up.set(0,1,0),sign*.135))
+    function sample(tilt:Quaternion) {
       for (const {bone,saved} of joints) saved.copy(bone.quaternion)
       thighQ.multiplyQuaternions(pelvis.quaternion,thigh.quaternion)
       shinQ.multiplyQuaternions(thighQ,shin.quaternion)
@@ -42,6 +51,28 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
       a.copy(shin.position).applyQuaternion(thighQ)
       b.copy(foot.position).applyQuaternion(shinQ)
       ankle.copy(origin).add(hip).add(a).add(b)
+    }
+    function bench(weight:number) {
+      sample(tilt)
+      // 人物原点随落座后移。直接在甲板上插值两端的脚印，再换回骨架坐标。
+      // 父亲仅略微分开双脚，保持鞋底水平。孩子脚离地后逐渐交回原动画摆动。
+      if (child) {
+        probe.set(benchStep.child*weight+sign*.021*(1-weight),
+          .092+.006*weight-.12*weight*(1-weight),-sign*(.102-.007*weight))
+        ankle.lerp(probe,1-weight**3)
+      } else {
+        ankle.set(benchStep.father*weight+sign*(.059-.002*weight),.092,-sign*(.125+.024*weight))
+        footQ.copy(flat)
+      }
+      solve(weight)
+      // GLB 关键帧间的插值和理论脚印有微小误差，让两个端点精确回到源姿态。
+      const edge=Math.min(weight,1-weight)
+      if (edge<.00001) for (const {bone,saved} of joints) {
+        bone.quaternion.normalize().slerp(change.copy(saved).normalize(),1-edge/.00001)
+      }
+    }
+    function target(tilt:Quaternion,surface?:WalkingSurface['support']) {
+      sample(tilt)
       // 站姿和迈步姿态插值后，鞋底会短暂穿过地面。只抵消穿入量，
       // 保留跑步时双脚离地的腾空阶段。
       up.set(0,1,0).applyQuaternion(tilt).applyQuaternion(change.copy(footQ).invert())
@@ -52,7 +83,7 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
       ankle.applyQuaternion(tilt)
       // 在已经倾斜的鞋底上逐点找实际踏面。台阶棱和桥板可高于路径切面，
       // 只把撞入铺装的那只脚抬起，不能牵动上身的握轮和托箱姿势。
-      if(onLand && support){
+      if(surface){
         const scale=body.scale.x, base=body.position
         let rise=0
         for(const row of [heel,tip])for(const p of row){
@@ -60,7 +91,7 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
           if(row===tip)probe.applyQuaternion(toe.quaternion).add(toe.position)
           probe.applyQuaternion(footQ).add(ankle).multiplyScalar(scale)
             .applyQuaternion(body.quaternion).add(base)
-          const delta=support(probe.x,probe.z,base.y)-probe.y
+          const delta=surface(probe.x,probe.z,base.y)-probe.y
           if(delta>rise && delta<.13)rise=delta
         }
         ankle.y+=rise/scale
@@ -69,12 +100,12 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
       const dx=ankle.x-hip.x-pelvis.position.x,dz=ankle.z-hip.z-pelvis.position.z
       return ankle.y-hip.y+Math.sqrt(Math.max(0,(upper+lower-.001)**2-dx*dx-dz*dz))
     }
-    function solve(seated:boolean) {
+    function solve(seated:number) {
       axis.copy(ankle).sub(pelvis.position).sub(hip)
       const distance=axis.length()
       normal.copy(axis).normalize()
       const projection=(upper*upper-lower*lower+distance*distance)/(2*distance)
-      bend.set(1,0,(side==='L'?-1:1)*(seated?.17:.037))
+      bend.set(1,0,-sign*(.037+(.17-.037)*seated))
       bend.addScaledVector(normal,-normal.dot(bend)).normalize()
         .multiplyScalar(Math.sqrt(Math.max(0,upper*upper-projection*projection)))
         .addScaledVector(normal,projection)
@@ -88,21 +119,13 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
     function reset() {
       for (const {bone,saved} of joints) bone.quaternion.copy(saved)
     }
-    return {target,solve,reset}
+    return {target,solve,reset,bench}
   })
   const tilt=new Quaternion(),transition=new Quaternion(),lateral=new Vector3()
   let adjusted=false
   function slope(q:Quaternion,yaw:number,grade:number) {
     const angle=yaw-body.rotation.y
     return q.setFromAxisAngle(lateral.set(Math.sin(angle),0,Math.cos(angle)),grade)
-  }
-  function adjust(settle:number) {
-    origin.copy(pelvis.position)
-    pelvis.position.x+=.16*settle
-    pelvis.position.y+=.125*settle
-    for (const leg of legs) pelvis.position.y=Math.min(pelvis.position.y,leg.target(tilt,settle===0))
-    for (const leg of legs) leg.solve(settle>0)
-    adjusted=true
   }
   return {
     // Three 会跳过相邻帧中相同的通道。先还原上次采样，避免重复修正。
@@ -112,15 +135,21 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
       for (const leg of legs) leg.reset()
       adjusted=false
     },
-    walk(grade:number,yaw:number,blend=0,previous?:{grade:number,yaw:number}) {
-      if (Math.abs(grade)<.0001 && !blend && !support) return
+    walk(grade:number,yaw:number,blend=0,previous?:{grade:number,yaw:number},surface=support) {
+      if (Math.abs(grade)<.0001 && !blend && !surface) return
       slope(tilt,yaw,grade)
       if (blend) tilt.slerp(slope(transition,previous?.yaw??0,previous?.grade??0),blend)
-      adjust(0)
+      origin.copy(pelvis.position)
+      for (const leg of legs) pelvis.position.y=Math.min(pelvis.position.y,leg.target(tilt,surface))
+      for (const leg of legs) leg.solve(0)
+      adjusted=true
     },
-    sit(settle:number) {
+    bench(weight:number) {
+      if (weight<=0 || weight>=1) return
       tilt.identity()
-      adjust(settle)
+      origin.copy(pelvis.position)
+      for (const leg of legs) leg.bench(weight)
+      adjusted=true
     },
   }
 }

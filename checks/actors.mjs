@@ -11,6 +11,7 @@ import {townsfolk} from '../src/life/townsfolk.ts'
 import {createVisitor} from '../src/visitor/model.ts'
 import {createWalk} from '../src/visitor/walk.ts'
 import {townSurface} from './townSurface.mjs'
+import {checkBoarding} from './boarding.mjs'
 
 const replay=parseReplay(sampleBundle()), stage=staging(replay)
 globalThis.document={
@@ -58,17 +59,7 @@ for(const t of transitions){
   assert.ok(before.every((p,i)=>p.distanceTo(after[i])<.0005),'技师动作跳变 '+t)
 }
 
-// 登船后父女逐渐坐下。使用甲板坐标，消除船体摇摆的干扰。
-const boarding=replay.events.find(e=>e.action==='board_person')
-for(const id of ['father','child']){
-  const snapshot=dt=>{
-    pose(boarding.start+dt)
-    return ['Pelvis','FootL','FootR'].map(k=>assets.boat.worldToLocal(joint(id,k)))
-  }
-  const start=snapshot(0),end=snapshot(.36)
-  assert.ok(start[0].y-end[0].y>.08)
-  for(const foot of [1,2])assert.ok(Math.abs(start[foot].y-end[foot].y)<.005)
-}
+checkBoarding({replay,assets,cast,pose,rig,joint})
 console.log(times.length,'个骨骼快照正逆向相同，技师换动作和父女落座检查通过。')
 
 // 跨过泵房底座时下肢的修正不能把技师手指带离轮缘。
