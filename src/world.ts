@@ -111,7 +111,7 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   await checkpoint((en ? 'Preparing people and boats' : '准备人物和船艇'))
   const walk=createWalk(scene,assets)
   const machines=install(scene,assets)
-  const players=ensemble(scene,assets)
+  const players=ensemble(scene,assets,walk.support)
   const residents=townsfolk(scene,assets)
   const light=signalHouse(scene),gulls=birds(scene)
   const camera=new Camera(canvas,film,players.locate,dirty,walk)

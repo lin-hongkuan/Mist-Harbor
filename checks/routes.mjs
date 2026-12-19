@@ -1,20 +1,13 @@
 import assert from 'node:assert/strict'
 import {BoxGeometry,Mesh,Scene,Vector3} from 'three'
-import {createTerrain,terrainHeight} from '../src/terrain.ts'
-import {createPaths} from '../src/paths.ts'
-import {createBuildings} from '../src/buildings.ts'
-import {createWaterworks} from '../src/waterworks.ts'
-import {createLife} from '../src/life.ts'
-import {createWaterfront} from '../src/waterfront.ts'
+import {terrainHeight} from '../src/terrain.ts'
+import {townSurface} from './townSurface.mjs'
 import {walkingSurface} from '../src/visitor/surface.ts'
 import {arrivals} from '../src/visitor/walk.ts'
 import {site} from '../src/site.ts'
 import {footpaths} from '../src/walk.ts'
 
-const scene=new Scene()
-for(const create of [createTerrain,createPaths,createWaterworks,createLife,createBuildings,createWaterfront])create(scene)
-const surface=walkingSurface(scene)
-await surface.prepare()
+const surface=await townSurface()
 
 let samples=0
 const failures=[]

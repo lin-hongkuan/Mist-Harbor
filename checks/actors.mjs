@@ -6,7 +6,9 @@ import {parseReplay} from '../src/replay.ts'
 import {staging, roles} from '../src/blocking.ts'
 import {models, part} from '../src/assets.ts'
 import {ensemble} from '../src/ensemble.ts'
+import {install} from '../src/equipment.ts'
 import {townsfolk} from '../src/life/townsfolk.ts'
+import {townSurface} from './townSurface.mjs'
 
 const replay=parseReplay(sampleBundle()), stage=staging(replay)
 globalThis.document={
@@ -16,12 +18,16 @@ globalThis.document={
   },
 }
 const assets=await models().finally(()=>{delete globalThis.document})
-const scene=new Scene(), cast=ensemble(scene,assets)
+const {support}=await townSurface()
+const scene=new Scene(), cast=ensemble(scene,assets,support)
+const machines=install(scene,assets)
 const rig=id=>part(scene,'Role_'+id).parent
 const joint=(id,name)=>part(rig(id),name).getWorldPosition(new Vector3())
 function pose(time,index){
   const f=replay.sample(time,index)
-  cast.update(f,stage,stage.actuators(f))
+  const devices=stage.actuators(f)
+  cast.update(f,stage,devices)
+  machines(f,devices)
   scene.updateMatrixWorld(true)
   return f
 }
@@ -63,14 +69,37 @@ for(const id of ['father','child']){
 }
 console.log(times.length,'个骨骼快照正逆向相同，技师换动作和父女落座检查通过。')
 
-// 用鞋底的真实蒙皮顶点对照道路中心切面。跑步可腾空，落脚不能明显穿地。
+// 跨过泵房底座时下肢的修正不能把技师手指带离轮缘。
+const valve=part(scene,'Handwheel'), rim=valve.geometry.attributes.position, vertex=new Vector3()
+let grip=0, strokes=0
+for(const ev of replay.events.filter(e=>e.action==='lower_water'&&e.end>e.start)){
+  for(let i=0;i<=240;i++){
+    pose(ev.start+i*(ev.end-ev.start)/240)
+    let nearest=Infinity
+    for(const hand of ['FingersL','FingersR']){
+      const finger=valve.worldToLocal(joint('engineer',hand))
+      for(let j=0;j<rim.count;j++)nearest=Math.min(nearest,vertex.fromBufferAttribute(rim,j).distanceTo(finger))
+    }
+    grip=Math.max(grip,nearest)
+    strokes++
+  }
+}
+assert.ok(strokes>0&&grip<.025,'技师手指脱离轮缘')
+console.log(strokes,'次手轮采样，最近指关节与轮缘距离最大为',(grip*100).toFixed(2),'厘米。')
+
+// 对照台阶、引桥和室内踏面。跑步可腾空，落脚不能穿地。
 const soles=meshes.map(m=>{
-  const points=m.geometry.attributes.position,indices=[]
-  for(let i=0;i<points.count;i++)if(points.getY(i)<.001)indices.push(i)
+  const points=m.geometry.attributes.position,indices=[],seen=new Set()
+  for(let i=0;i<points.count;i++){
+    if(points.getY(i)>=.001)continue
+    const key=[points.getX(i),points.getY(i),points.getZ(i)].join()
+    if(!seen.has(key))indices.push(i)
+    seen.add(key)
+  }
   assert.ok(indices.length)
   return indices
 })
-const world=new Vector3(),tilt=new Vector3()
+const world=new Vector3()
 let maxSink=0, turns=0, frames=0
 for(const ev of replay.events)for(const m of ev.movements.filter(m=>m.mode==='walk')){
   const id=m.target_id,ix=roles.indexOf(id),mesh=meshes[ix]
@@ -78,21 +107,25 @@ for(const ev of replay.events)for(const m of ev.movements.filter(m=>m.mode==='wa
   for(let t=ev.start;t<ev.end;t+=1/120){
     const move=pose(t).movements.find(m=>m.target_id===id)
     if(!move)continue
-    const {grade,yaw,position}=stage.travelling(move)
+    const {position}=stage.travelling(move)
     const heading=rig(id).parent.rotation.y
     if(last!==undefined)turns=Math.max(turns,Math.acos(Math.cos(heading-last)))
     last=heading
-    tilt.set(-Math.sin(grade)*Math.cos(yaw),Math.cos(grade),Math.sin(grade)*Math.sin(yaw))
+    let landed=false
     for(const i of soles[ix]){
       mesh.getVertexPosition(i,world).applyMatrix4(mesh.matrixWorld)
-      maxSink=Math.max(maxSink,-world.sub(position).dot(tilt))
+      const h=support(world.x,world.z,position.y)
+      if(!Number.isFinite(h))continue
+      maxSink=Math.max(maxSink,h-world.y)
+      landed=true
     }
+    assert.ok(landed,'鞋底没有可用的支撑面 '+t)
     frames++
   }
-  assert.ok(maxSink<.04&&turns<Math.PI/10,'脚底或转身异常 '+ev.index)
+  assert.ok(maxSink<.005&&turns<Math.PI/10,'脚底或转身异常 '+ev.index+' 穿入 '+maxSink)
 }
 assert.ok(frames>0)
-console.log(frames,'次行走采样，相对道路切面最大穿入',(maxSink*100).toFixed(2),'厘米。')
+console.log(frames,'次行走采样，相对实际踏面最大穿入',(maxSink*1000).toFixed(3),'毫米。')
 
 // 实际蒙皮网格上逐点检查左右手指，向上投影到箱底各个三角面。
 // 正值为空隙，负值为承托处皮肤进入箱底的深度，单位毫米。

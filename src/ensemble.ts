@@ -8,6 +8,7 @@ import { lockLift, swellAt } from './weather/current.ts'
 import { lockLevel } from './lockLevel.ts'
 import { Batch } from './paint.ts'
 import { footing } from './footing.ts'
+import type { WalkingSurface } from './visitor/surface.ts'
 
 function facing(id:Role,cell:string) {
   switch (cell) {
@@ -22,7 +23,7 @@ function facing(id:Role,cell:string) {
   }
 }
 
-export function ensemble(scene:Scene,models: Models) {
+export function ensemble(scene:Scene,models: Models,support?:WalkingSurface['support']) {
   const {boat,partOfBoat}=models
   const ramp=partOfBoat('Gangway'), helm=partOfBoat('Helm')
   const east=partOfBoat('LeverEast'), west=partOfBoat('LeverWest')
@@ -36,7 +37,7 @@ export function ensemble(scene:Scene,models: Models) {
     const person=models.actor(id)
     person.body.scale.setScalar(id==='child' ? .73 : 1)
     scene.add(person.body)
-    return {id,phase:i*.397,legs:footing(person.body),...person}
+    return {id,phase:i*.397,legs:footing(person.body,support),...person}
   })
   const tracked=new Map<string,Vector3>()
   function record(key:string,point:Vector3) {
@@ -122,7 +123,7 @@ export function ensemble(scene:Scene,models: Models) {
           : lettingGo ? {name:'CarryIdle',t,weight:1-MathUtils.smoothstep(release.age,0,.24)} : undefined
         animate(name,t,0,blend)
         const ground=stage.incline(id,place)
-        if (ground?.grade) legs.walk(ground.grade,ground.yaw)
+        if (ground) legs.walk(ground.grade,ground.yaw)
       }
       record(id,body.getWorldPosition(point))
     }

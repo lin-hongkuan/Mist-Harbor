@@ -143,6 +143,7 @@ export function createWalk(scene:Scene,assets:Models) {
     length=orbit.radius
     place(x,z,y)
   }
-  return {body,update,turn,zoom,arrive,place,viewpoint,restoreView,stick,prepare:surface.prepare,nearby:undefined as Local|undefined,get blocked(){return blocked}}
+  return {body,update,turn,zoom,arrive,place,viewpoint,restoreView,stick,prepare:surface.prepare,
+    support:surface.support,nearby:undefined as Local|undefined,get blocked(){return blocked}}
 }
 export type Walk=ReturnType<typeof createWalk>
