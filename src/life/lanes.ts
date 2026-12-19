@@ -22,19 +22,80 @@ function sconce(b:Batch) {
   b.tube([0,-.484,.636],[0,-.401,.636],.105,iron,.179,6)
 }
 
-function planter(b:Batch,petals:number) {
-  b.tube([0,-.008,0],[0,.395,0],.198,0x975138,.305,9)
-  b.tube([0,.357,0],[0,.431,0],.331,0xb16544,.334,9)
-  b.tube([0,.431,0],[0,.437,0],.292,old,.292,9)
-  for(let i=0;i<17;i++){
-    const a=i*2.4,x=Math.cos(a),z=Math.sin(a),y=.506+.275*b.rng()
-    const l:XYZ=[.16*x-.096*z,y,.16*z+.096*x],r:XYZ=[.26*x+.084*z,y-.036,.26*z-.084*x]
-    const dye=shade(0x6f793e,.64+b.rng()*.57)
-    b.face([[.084*x,.42,.084*z],l,r],[0x303c27,dye,dye])
-    b.face([l,r,[x*.453,y-.093,z*.453]],dye)
-    if(i%2) {
-      b.tube(l,[l[0],y+.087,l[2]],.048,shade(petals,.93+.19*b.rng()),.083,5)
+// 盆底埋入木板，口沿折回内壁。泥土略微隆起，四周低于烧陶的亮边。
+function earthenware(b:Batch,tone:number,phase:number) {
+  const profile=[
+    [.198,-.008,0x683e31],[.204,.036,0x8e4933],[.294,.352,0xb66945],
+    [.329,.366,0x85432e],[.334,.416,0xc2744c],[.321,.431,0xe39a67],
+    [.292,.431,0xd28a5e],[.284,.398,0x693e31],
+  ]
+  let last:XYZ[]=[]
+  for(let i=0;i<=12;i++){
+    const a=phase+i*Math.PI/6
+    const ring=profile.map(([r,y]):XYZ=>[r*Math.cos(a),y,r*Math.sin(a)])
+    if(i){
+      const t=tone*(1+.033*Math.sin(a*3+.8))
+      for(let j=1;j<ring.length;j++){
+        const low=shade(profile[j-1][2],t),high=shade(profile[j][2],t)
+        b.face([last[j-1],last[j],ring[j],ring[j-1]],[low,high,high,low])
+      }
+      b.face([[0,.417,0],ring[7],last[7]],[0x392d23,shade(old,t),old])
     }
+    last=ring
+  }
+}
+
+// 外圈花朵向外倾斜，花苞收拢时花瓣更短、更直。花心和五瓣共用花梗顶端。
+function bloom(b:Batch,a:number,r:number,h:number,open:number,dye:number) {
+  const x=Math.cos(a),z=Math.sin(a),tilt=.14+r*1.98
+  const c=Math.cos(tilt),s=Math.sin(tilt)
+  const at=(u:number,v:number,w:number):XYZ=>{
+    const d=r+u*c+v*s
+    return [x*d-z*w,h+v*c-u*s,z*d+x*w]
+  }
+  const base=at(0,0,0),heart=at(0,.033,0)
+  b.tube([.4*r*x,.397,.4*r*z],base,.009,0x52613a,.006,3)
+  const width=.042+.049*open,lift=.067-.046*open
+  const edge=shade(dye,1.16),throat=shade(dye,.68)
+  const slope=Math.tan(Math.PI/5)
+  for(let i=0;i<5;i++){
+    const angle=a*.64+i*Math.PI*.4,p=Math.cos(angle),q=Math.sin(angle)
+    const petal=(u:number,v:number,w=0)=>at((p*u-q*w)*width,v,(q*u+p*w)*width)
+    const tip=petal(1,lift+.005*Math.sin(angle*2))
+    for(const side of [-1,1]){
+      const shoulder=petal(.48,lift*.64+.007,side*.48*slope)
+      const lip=petal(.84,lift+.007,side*.33)
+      b.face([tip,base,shoulder,lip],[edge,throat,dye,edge])
+    }
+    b.face([heart,petal(.27,.004,.27*slope),petal(.27,.004,-.27*slope)],[0xffdc73,0xc77928,0xac5427])
+  }
+}
+
+function planter(b:Batch,petals:number) {
+  // 保留街区原有的随机序列。盆体三次，每片叶两次，每朵花两次（含花梗）。
+  const phase=b.rng()*Math.PI*2
+  earthenware(b,.9+b.rng()*.2,b.rng()*.52)
+  for(let i=0;i<17;i++){
+    const a=phase+i*2.4,x=Math.cos(a),z=Math.sin(a),age=i/16
+    const vigor=b.rng(),length=.235+.18*age+.035*vigor
+    const y=.644+.079*vigor-.145*age,w=.049+.033*age
+    const dye=shade(i%3?0x738647:0x56805a,.83+b.rng()*.31)
+    const at=(u:number,h:number,v=0):XYZ=>[x*length*u-z*v,h,z*length*u+x*v]
+    const root=at(.19,.396),mid=at(.52,y-.024),ridge=at(.79,y)
+    const tip=at(1,y+.028-.19*age,.034*Math.sin(a*3))
+    const vein=shade(dye,1.17)
+    for(const side of [-1,1]){
+      const l=at(.5,y-.051,w*side),r=at(.78,y-.02,w*.67*side)
+      const edge=shade(dye,side>0?.93:.8)
+      b.face([root,l,mid],[0x2a402c,edge,dye])
+      b.face([mid,l,r,ridge],[dye,edge,edge,vein])
+      b.face([ridge,r,tip],[vein,edge,dye])
+    }
+  }
+  for(let i=0;i<8;i++){
+    const t=b.rng(),a=phase+(i<6?i*Math.PI/3+.18*t:i*Math.PI+.57)
+    const r=i<6?.188+.041*t:.081
+    bloom(b,a,r,i<6?.644+.09*t:.754+.029*t,.49+.5*Math.sin(a*3.7+i)**2,shade(petals,.91+.18*t))
   }
 }
 

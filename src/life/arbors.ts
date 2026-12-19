@@ -43,12 +43,98 @@ export function harborGardens(scene:Scene) {
       const shrub=sheltered&&!j&&rise<.23
       const size=shrub?.45+.19*b.rng():(.19+.27*b.rng())*(1-.31*r)
       if(onApproach(u,v,size+.075,true))continue
-      if(shrub)gorse(b,[u,h-.043,v],size,terrainHeight)
-      else if(j%4===1&&rise<.19)thrift(b,[u,h-.019,v],size,petal)
-      else reeds(b,[u,h-.014,v],size,terrainHeight)
+      if(shrub)shoreScrub(b,u,v,size)
+      else shoreGrass(b,u,v,size,j%4===1&&rise<.19?petal:undefined)
     }
   }
   scene.add(b.mesh('Surveyed rock and harbour terraces · sea thrift'))
+}
+
+// 细梗用两条相交的色带，侧看也能从根部连到花托。与周围植被共用双面材质。
+function stalk(b:Batch,root:XYZ,tip:XYZ,w:number,tone:number) {
+  const [x,y,z]=root,[a,h,c]=tip,shadeRoot=shade(tone,.67)
+  for(const [u,v] of [[w,0],[0,w]]){
+    b.face([[x-u,y,z-v],[x+u,y,z+v],[a+u*.56,h,c+v*.56],[a-u*.56,h,c-v*.56]],
+      [shadeRoot,shadeRoot,tone,tone])
+  }
+}
+
+// 花序中央的一朵向上舒展，四周的侧花向外翻。每朵的花心也是花托的顶点。
+function flowerHead(b:Batch,[x,y,z]:XYZ,r:number,phase:number,dye:number) {
+  const top:XYZ=[x,y+r*.68,z], nectar=0xefc97c
+  const ring:XYZ[]=Array.from({length:5},(_,i)=>{
+    const a=phase+i*Math.PI*.4
+    return [x+r*.62*Math.cos(a),y+r*(.32+.13*Math.sin(3*a)),z+r*.62*Math.sin(a)]
+  })
+  for(let i=0;i<5;i++){
+    const a=phase+i*Math.PI*.4,u=Math.cos(a)*r,v=Math.sin(a)*r
+    const node=ring[i],next=ring[(i+1)%5],tone=shade(dye,.95+.12*Math.cos(2*a))
+    b.face([[x,y,z],node,next],[0x626338,shade(tone,.79),tone])
+    b.face([node,next,top],[tone,tone,nectar])
+    const p=(base:XYZ,d:number,h:number,s:number):XYZ=>
+      [base[0]+d*u-s*v,base[1]+r*h,base[2]+d*v+s*u]
+    const light=shade(tone,1.17)
+    b.face([top,p(top,.38,.14,-.25),p(top,.62,.26,.03),p(top,.36,.14,.23)],
+      [nectar,tone,light,tone])
+    for(const side of [-1,1]){
+      b.face([node,p(node,.36,.08,side*.31),p(node,.27,.46,side*.11)],[nectar,tone,light])
+    }
+  }
+}
+
+// 每株仍取八次叶长，野草另取一次底色。用叶长决定花梗的高低，避免改变下一株的位置。
+function shoreGrass(b:Batch,x:number,z:number,size:number,dye?:number) {
+  const tone=dye?0x607843:[0x897b4a,0x7d7841,0x947b45,0x646439,0x62613b][Math.floor(b.rng()*5)]
+  const phase=7*x+13*z
+  for(let i=0;i<8;i++){
+    const a=phase+2.4*i,u=Math.cos(a)*size,v=Math.sin(a)*size,t=b.rng()
+    const m=x+.14*u,n=z+.14*v,y=terrainHeight(m,n)
+    const root:XYZ=[m,y-.022,n]
+    const h=size*(.33+.35*t)*(dye?.73:1)
+    // 叶片向上坡伸展时，叶脊和尖端分别贴着各自脚下的坡面抬高。
+    const point=(d:number,lift:number,s:number):XYZ=>{
+      const px=m+d*u-s*v+.14*size*d,pz=n+d*v+s*u+.08*size*d
+      return [px,Math.max(y+h*lift,terrainHeight(px,pz)+.09*h),pz]
+    }
+    const left=point(.15,.74,-.045),right=point(.15,.74,.045)
+    const fold=point(.35,1,-.033),tip=point(.54+.11*t,.54+.39*t,.037)
+    const sun=shade(tone,1.16)
+    b.face([root,left,right],[0x33402b,tone,shade(tone,.84)])
+    b.face([left,fold,right],[tone,sun,tone])
+    b.face([right,fold,tip],[tone,sun,shade(tone,1.28)])
+    if(!dye||i%2)continue
+    const head:XYZ=[m+.28*u+.08*size,y+size*(.66+.39*t),n+.28*v+.04*size]
+    stalk(b,root,head,.011*size,0x818246)
+    flowerHead(b,head,size*(.104+.034*t),a,dye)
+  }
+}
+
+// 灌木的内外两层叶簇由同一个枝杈托起。坡面上的五根主枝分别取地高。
+function shoreScrub(b:Batch,x:number,z:number,size:number) {
+  const phase=b.rng()*6.28,green=b.rng()<.5?0x5d703b:0x71713c
+  for(let i=0;i<5;i++){
+    const a=phase+2.4*i,u=Math.cos(a)*size,v=Math.sin(a)*size
+    const m=x+.16*u,n=z+.16*v,y=terrainHeight(m,n)
+    const lift=.44+.22*b.rng(),reach=.32+.16*b.rng()
+    const joint:XYZ=[m+.12*u,y+size*lift*.51,n+.12*v]
+    stalk(b,[m,y-.03,n],joint,.027*size,bark)
+    for(const outer of [false,true]){
+      const node:XYZ=outer?[m+reach*u-.11*v,y+size*lift*.74,n+reach*v+.11*u]:
+        [m+.04*u+.14*v,y+size*lift,n+.04*v-.14*u]
+      stalk(b,joint,node,.017*size,0x695433)
+      const start=b.cursor
+      for(let j=0;j<9;j++){
+        const angle=a+2.4*j,r=size*(.21+.116*Math.cos(j*1.34+a)**2)
+        const s=Math.cos(angle)*r,t=Math.sin(angle)*r,h=r*(j*.14-.37)
+        const leaf=(d:number,l:number,w:number):XYZ=>
+          [node[0]+d*s-w*t,node[1]+d*h+l*r,node[2]+d*t+w*s]
+        const tone=shade(green,.79+j*.048+.07*Math.sin(angle))
+        b.face([node,leaf(.52,.18,-.36),leaf(1,0,0),leaf(.65,.12,.33)],
+          [0x35452d,tone,shade(tone,1.16),tone])
+      }
+      b.softenCrown(start,node,.56)
+    }
+  }
 }
 
 // Long, sloping shoulders shelter a dark hollow beneath the limb. Break

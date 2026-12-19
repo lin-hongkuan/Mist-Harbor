@@ -163,29 +163,83 @@ function shopfront(c:Courses,w:number,h:number,shutter:number) {
   }
 }
 
-// Window boxes sit under a single upper casement, never on a balcony rail.
-function herbs(c:Courses,x:number,y:number) {
-  const {joinery,hardware}=c
-  joinery.box(x,y-.169,.186,1.084,.203,.281,0x874837)
-  hardware.box(x,y-.099,.186,1.146,.064,.303,0xb36a4a)
-  for(let i=0;i<6;i++) {
-    const u=x-.409+i*.164
-    const a=y+.083+.116*hardware.rng()
-    const tint=i%2?0x627038:0x46583a
-    joinery.face([[u-.074,y-.075,.239],[u-.125,a,.264],[u+.083,a-.053,.212],[u+.084,y-.072,.239]],tint)
-    hardware.face([[u,y-.065,.257],[u+.114,a+.018,.173],[u+.109,y-.06,.314]],0x687648)
-    if(i%3!==0) {
-      const dye=i%2?0xc84a36:0xe6ad53
-      for(let petal=0;petal<5;petal++){
-        const angle=petal*1.257+i*.81
-        const dx=.063*Math.cos(angle),dy=.05*Math.sin(angle)
-        hardware.face([[u,a-.03,.306],[u+dx-.48*dy,a+dy-.03+.48*dx,.287],
-          [u+dx*1.13,a+dy*1.13-.03,.302],[u+dx+.52*dy,a+dy-.03-.52*dx,.299]],
-          [shade(dye,.68),dye,shade(dye,1.26),dye])
-      }
-      panel(hardware,u-.013,a-.043,.309,.029,.025,0xffda90)
-    }
+// 两片带折角的叶面沿主脉共边，逆光时也能看出叶尖和叶背。
+function herbLeaf(b:Batch,root:XYZ,tip:XYZ,width:number,tint:number) {
+  const dx=tip[0]-root[0],dy=tip[1]-root[1],k=width/Math.hypot(dx,dy)
+  for(const s of [-1,1]){
+    const t=.48+s*.07
+    b.face([root,[root[0]+dx*t-s*dy*k,root[1]+dy*t+s*dx*k,
+      root[2]+(tip[2]-root[2])*t-width*.41],tip],
+      [shade(tint,.62),shade(tint,1+s*.115),shade(tint,1.24)])
   }
+}
+
+function herbStem(b:Batch,[x,y,z]:XYZ,[u,v,w]:XYZ) {
+  b.face([[x-.007,y,z],[x+.007,y,z],[u+.005,v,w],[u-.005,v,w]],0x536338)
+}
+
+// 花槽以后墙或凸窗正面为基准，避开伸出 15.1 厘米的石窗台。
+function herbs(c:Courses,x:number,y:number,lookout:boolean) {
+  const {joinery,hardware}=c
+  turn(c,x,y,lookout?.564:0,0,()=>{
+    joinery.box(0,-.19,.307,1.084,.17,.262,0x874837)
+    // 托臂后端随凸窗底板的斜率收进墙体，水平上沿承托整个槽底。
+    const back=(h:number)=>lookout?(.175+h)*.564/.292-.008:-.008
+    for(const u of [-.36,.36]){
+      const side=(v:number):XYZ[]=>[[v,-.275,back(-.275)],[v,-.275,.421],
+        [v,-.319,.421],[v,-.448,back(-.448)]]
+      const a=side(u-.036),b=side(u+.036)
+      for(const face of [a,b])joinery.face(face,[iron,iron,smoked,coal])
+      for(let i=0;i<3;i++)joinery.face([a[i],a[i+1],b[i+1],b[i]],i===1?iron:smoked)
+    }
+    // 沿用原槽沿和六丛花的取色次数，避免改变后续街景。
+    const glaze=hardware.rng(),rim=shade(0xb76b4a,.91+.18*glaze)
+    const corners=(w:number,d:number,h:number):XYZ[]=>[[-w,h,.307+d],[w,h,.307+d],[w,h,.307-d],[-w,h,.307-d]]
+    const outer=corners(.568,.147,-.061),inner=corners(.518,.11,-.061)
+    const foot=corners(.542,.131,-.105),soil=corners(.518,.11,-.099)
+    joinery.face(soil,0x49352b)
+    for(let i=0;i<4;i++){
+      const j=(i+1)%4
+      joinery.face([foot[i],foot[j],outer[j],outer[i]],[0x844332,0x844332,rim,rim])
+      joinery.face([outer[i],outer[j],inner[j],inner[i]],shade(rim,1.23))
+      joinery.face([inner[i],inner[j],soil[j],soil[i]],shade(rim,.67))
+    }
+    for(let i=0;i<6;i++){
+      const r=hardware.rng(),u=-.411+i*.164,s=i%2?1:-1
+      const h=.11+.161*r,v=u+.073*(r-.5),z=.397+.038*s
+      const node=(t:number):XYZ=>[u+(v-u)*t,-.101+(h+.101)*t,.294+(z-.294)*t]
+      const tint=i%2?0x788444:0x526b40
+      herbStem(hardware,node(0),node(1))
+      herbLeaf(joinery,node(.05),[u+.137*s,h*.71,.222],.063,tint)
+      herbLeaf(joinery,node(.05),[u-.146*s,h*.39,.456],.071,shade(tint,.87))
+      herbLeaf(hardware,node(.45),[v-.092*s,h+.021,.328],.048,shade(tint,1.12))
+      if(i%3!==0){
+        const dye=i%2?(glaze<.5?0xd95743:0xbe4752):(glaze<.5?0xf2b34d:0xffdfac)
+        const point=(a:number,b:number,d:number):XYZ=>[v+a,h+b,z+d+a*s*.29-b*.21]
+        for(let petal=0;petal<5;petal++){
+          const angle=petal*Math.PI*.4+i*.81+r,rad=.052+.016*r
+          const dx=rad*Math.cos(angle),dy=rad*Math.sin(angle)
+          hardware.face([node(1),point(dx*.67-dy*.55,dy*.67+dx*.55,.006),
+            point(dx,dy,.018),point(dx*.67+dy*.55,dy*.67-dx*.55,.009)],
+            [shade(dye,.62),dye,shade(dye,1.25),dye])
+        }
+        hardware.face([node(1),point(.018,.011,.013),point(0,.027,.016),point(-.018,.011,.013)],
+          [0xc68638,0xffce64,0xffe498,0xffce64])
+      }
+    }
+    // 枝条从土中越过陶沿，再在外侧交替长叶。
+    for(const s of [-1,1]){
+      const u=s*(.302+.075*glaze),length=.229+.155*(s>0?glaze:1-glaze)
+      let last:XYZ=[u,-.101,.332]
+      for(let j=0;j<5;j++){
+        const t=j*.25,v=u+s*(.083*t+.028*Math.sin(6*t)),h=-.009-length*t
+        const next:XYZ=[v,h,.486+.036*Math.sin(t*3)]
+        herbStem(hardware,last,next)
+        herbLeaf(hardware,next,[v+(j%2?-.095:.091)*s,h-.074,.545],.043-.016*t,j%2?0x687941:0x80964e)
+        last=next
+      }
+    }
+  })
 }
 
 // Deep framing and an uneven shelf of local wares break up the panes of
@@ -531,7 +585,7 @@ export function homes(c:Courses,p:Parcel,index:number,hearth?:(x:number,y:number
               hardware.box(u+.431,y+1.054,.1,.091,.046,.065,0xbc9457)
             } else casement(c,u,y+sill,pane,high-sill,lit,bloom?shutter:undefined)
             if(shop) display(c,u,y+sill,pane,shutter,p.kind==='inn')
-            else if(front&&!yard&&!balcony&&k===1&&(index+i)%3===0) herbs(c,u,y+sill)
+            else if(front&&!yard&&!balcony&&k===1&&(index+i)%3===0) herbs(c,u,y+sill,lookout)
           }
           if (k===1 && front && balcony) gallery(c,0,y,w*.745,commercial)
         }
