@@ -37,8 +37,9 @@ const opacity = /* glsl */ `
     float d = length(spot-cameraPosition);
     float fade = saltAir(d,spot);
     float mask = smoothstep(-.11,.13,margin(spot.xz));
-    float lift = texture2D(eddies,spot.xz*.041).r;
-    mask *= .12+.88*smoothstep(.23,.48,lift);
+    vec2 froth = texture2D(eddies,spot.xz*.041).rg;
+    float lift = smoothstep(.23,.56,froth.r+.15*(froth.g-.5));
+    mask *= .19+.81*lift;
     vec3 hue = mix(paint,saltFog(normalize(spot-cameraPosition)),fade);
     gl_FragColor = vec4(saltLinear(hue),clamp(amount*mask*(1.-fade),0.,1.));
     #include <colorspace_fragment>
@@ -80,12 +81,15 @@ function undertow(inputs: Record<string,IUniform>) {
       vec2 bubbles = texture2D(eddies,p*.013).gb;
       float turbulence = bubbles.x;
       float slip = abs(position.x+.19*(bubbles.y-.5));
-      float fold = smoothstep(.48,.83,turbulence)*(1.-smoothstep(.16,.58,slip));
+      // 桨流由船尾分成两股，在中心留下深色水沟，向后消散。
+      float seam = .23+.19*position.y+.16*(turbulence-.5);
+      float roll = 1.-smoothstep(.045,.27,abs(slip-seam));
+      float fold = smoothstep(.32,.74,turbulence)*roll;
       spot = surface(p,.022);
       amount = smoothstep(.1,6.,speed)*(1.-smoothstep(.04,1.,position.y))
-          * (1.-smoothstep(.26,1.,slip))*(.62+.38*turbulence);
-      paint = mix(vec3(.141,.315,.325),vec3(.364,.537,.505),turbulence);
-      paint += vec3(.26,.241,.19)*fold;
+          * (1.-smoothstep(.26,1.,slip))*(.47+.31*turbulence+.22*roll);
+      paint = mix(vec3(.126,.285,.309),vec3(.36,.537,.502),turbulence);
+      paint += vec3(.39,.352,.27)*fold;
       gl_Position = projectionMatrix*viewMatrix*vec4(spot,1.);
     }
   `)
@@ -121,8 +125,10 @@ function shoulders(inputs:Record<string,IUniform>) {
       spot=surface(p,.029);
       amount=smoothstep(.4,7.,speed)*smoothstep(.0,.13,age)
             *(1.-smoothstep(.15,1.,position.y))*(1.-abs(position.x));
-      paint=mix(vec3(.231,.405,.399),vec3(.573,.64,.59),water.y);
-      amount*=.52+.26*water.x;
+      // 外侧卷起一道断续亮边，内侧透出水底的暗部。
+      float rim=smoothstep(-.36,.32,position.x+.32*(water.x-.5));
+      paint=mix(vec3(.11,.258,.295),vec3(.718,.786,.72),rim*(.55+.45*water.y));
+      amount*=.63+.25*water.x;
       gl_Position=projectionMatrix*viewMatrix*vec4(spot,1.);
     }
   `)
@@ -211,7 +217,11 @@ function spindrift(inputs: Record<string,IUniform>) {
       amount = force * smoothstep(0.,.12,phase) * (1.-smoothstep(.46,1.,phase));
       amount *= (.44+.46*source.w) * (cycle.z==1. ? .69 : .88);
       paint = mix(vec3(.376,.505,.511),vec3(.857,.827,.712),source.w*.82);
-      if (drop) paint += vec3(.119,.117,.104);
+      if (drop) {
+        // 让细小的水滴在远景融入船舷浪，避免亚像素白点跳动。
+        amount *= 1.-smoothstep(14.,36.,distance(cameraPosition,spot));
+        paint += vec3(.066,.062,.053);
+      }
       gl_Position = projectionMatrix*viewMatrix*vec4(spot,1.);
     }
   `)

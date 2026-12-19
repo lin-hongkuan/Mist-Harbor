@@ -54,10 +54,17 @@ function plankFloor(b: Batch, id: Stage) {
     b.box((left+right)/2,-.291,z,width,.274,.371,tar)
     b.box((left+right)/2,-.176,z-.134,width,.089,.184,oak)
   }
-  // Iron shoe for the nose of the stage; no geometry above gangway height.
+  // 跳板两侧的包铁沿用闸牌的配色，断开的浅色边线标出登船口。
+  const enamel=id==='wharf' ? 0x93462e : 0x2e6063
   for (const s of [-1,1]) {
-    b.face([[s*.615,.006,.01],[s*.635,.006,.524],[s*.674,.006,.54],[s*.681,.006,.014]],0x776c5b)
-    b.box(s*.684,-.125,-.025,.133,.242,.073,iron)
+    b.box(s*.777,-.119,.236,.242,.246,.525,iron)
+    b.face([[s*.68,.008,0],[s*.68,.008,.473],[s*.875,.008,.474],[s*.875,.008,0]],enamel)
+    b.box(s*.777,-.118,-.032,.208,.202,.021,0xd1c39e)
+    for(let j=0;j<3;j++) {
+      const x=s*(1.041+.477*j)
+      b.face([[x,.006,.063],[x,.006,.167],[x+s*.386,.006,.161],[x+s*.397,.006,.066]],
+        [0xb7a486,0xbeb194,0x83725d,0xc4b390])
+    }
   }
 }
 
@@ -104,9 +111,28 @@ function tyre(b: Batch,x:number,r:number,slant:number) {
 function mooringPost(b:Batch,x:number) {
   b.box(x,.042,.39,.456,.084,.412,0x302d32)
   b.tube([x,.052,.39],[x,.428,.39],.146,iron,.105,9)
-  b.tube([x,.403,.39],[x,.484,.39],.183,0x59493a,.186,9)
-  b.tube([x,.479,.39],[x,.493,.39],.181,0x796449,.158,9)
-  b.box(x,.49,.39,.136,.016,.028,seam,0,.35)
+  b.tube([x,.396,.39],[x,.446,.39],.121,0x59493a,.206,9)
+  b.tube([x,.446,.39],[x,.494,.39],.206,0xa17243,.173,9)
+  b.box(x,.494,.39,.136,.016,.028,seam,0,.35)
+}
+
+// 利用泊位尽头已有的立柱悬挂救生圈，避开系缆和转运通道。
+function lifering(b:Batch,x:number,y:number,z:number) {
+  b.at(x,y,z-.294,0,()=>{
+    b.box(0,.264,.109,.341,.056,.283,iron)
+    b.box(0,.276,-.028,.108,.106,.044,tar)
+    const count=24
+    const point=(i:number,j:number):XYZ=>{
+      const theta=(i+.5)*2*PI/count, a=j*PI/3
+      const radius=.338+.082*cos(a)
+      return [radius*cos(theta),radius*sin(theta),.082*sin(a)]
+    }
+    for(let i=0;i<count;i++) {
+      const c=i%6===2 ? 0xe7d4ab : 0xc3512c
+      for(let j=0;j<6;j++)
+        b.face([point(i,j),point(i+1,j),point(i+1,j+1),point(i,j+1)],c)
+    }
+  })
 }
 
 function coil(b:Batch,x:number,z:number) {
@@ -151,6 +177,7 @@ function fixed(b: Batch) {
     b.box(-6.797+s*.32,.49,2.41,.09,.388,.886,0x5a4538,.06,s*.109,-.041)
   }
   b.box(-6.885,.787,2.469,.667,.358,.927,0x7b735e,.097,.22,.045)
+  lifering(b,right-.327,1.075,.129)
 }
 
 function buoyant(b: Batch) {
@@ -186,10 +213,12 @@ function buoyant(b: Batch) {
     }
   }
   const sign = 5.232
+  for(const s of [-1,1]) b.box(sign+s*.396,.433,depth-.229,.059,.866,.07,blue)
   b.box(sign,.532,depth-.285,1.105,.871,.076,leadGray)
   b.box(sign,.532,depth-.330,.991,.777,.025,0xb9a992)
   for (const [w,h] of [[.174,.573],[.548,.169]]) b.box(sign,.532,depth-.354,w,h,.028,0x86473a)
   coil(b,7.744,1.79)
+  lifering(b,left+.331,.866,2.785)
 }
 const leadGray=0x545955
 

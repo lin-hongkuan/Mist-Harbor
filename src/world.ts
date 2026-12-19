@@ -135,7 +135,9 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   function resize() {
     sizePending=false
     const w=Math.max(1,canvas.clientWidth), h=Math.max(1,canvas.clientHeight)
-    const ratio=Math.min((devicePixelRatio||1)*(quality==='fine'?1.25:1),1.8,Math.sqrt((quality==='fine'?4200000:3000000)/(w*h)))*[1,.84,.68][level]
+    // 让 2560 × 1440 的原画质和自适应首档按像素输出。流畅档仍沿用原预算。
+    const pixels=quality==='fine'?4200000:quality==='light'?3000000:2560*1440
+    const ratio=Math.min((devicePixelRatio||1)*(quality==='fine'?1.25:1),1.8,Math.sqrt(pixels/(w*h)))*[1,.84,.68][level]
     if(w===lastWidth&&h===lastHeight&&ratio===lastRatio)return
     lastWidth=w;lastHeight=h;lastRatio=ratio
     camera.view.aspect=w/h

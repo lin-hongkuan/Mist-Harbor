@@ -1,4 +1,4 @@
-"""Build the salt-harbour evacuation launch with Blender 4.5.
+"""Build the salt-harbour evacuation launch with Blender 5.3.
 
     blender -b --factory-startup --python-exit-code 1 --python tools/blender/launch.py
 
@@ -259,6 +259,29 @@ def shell(p):
                         WET,side if not dz else -side)
             p.plane((gun(a,s),gun(b,s),gun(b,s,0,.096),gun(a,s,0,.096)),OAK,Y,
                     rand(.95,1.07))
+            # 船首和船尾易蹭码头的弯段，用带斜肩的硬木护舷收住水线白漆。
+            if b[0]<=-4.18 or a[0]>=3.48:
+                def wale(frame,f,depth):
+                    foot=pl(frame,levels[-3],s)
+                    top=pl(frame,levels[-1],s)
+                    taper=.26 if frame[0] in (-4.18,3.48) else 1.
+                    return foot.lerp(top,f)+side*(depth*taper)
+                profile=[(.02,-.002),(.18,.032),(.68,.041),(.92,-.002)]
+                for j,(lo,hi) in enumerate(zip(profile,profile[1:])):
+                    p.plane((wale(a,*lo),wale(b,*lo),wale(b,*hi),wale(a,*hi)),
+                            (WET,OAK,PINE)[j],side,fade=(.81,.87,1.,.95))
+                for end in (a,b):
+                    if end[0] in (-5.30,-4.18,3.48,5.30):
+                        p.plane([wale(end,*q) for q in profile],WET,X if end==b else -X)
+            # 沿舷墙斜刷的橘红识别带与桅旗呼应，避开导缆孔和左舷锚。
+            if a[0]==3.48:
+                def flash(x,f):
+                    frame=offset(x+.203*f)
+                    return gun(frame,s,(frame[2]-DECK-.046)*(1-f))+side*.006
+                marks=[3.503,3.559,3.593,3.827,3.89]
+                for left,right,swatch in zip(marks,marks[1:],(BONE,MOSS,0xBB5331,CHALK)):
+                    p.plane((flash(left,0),flash(right,0),flash(right,1),flash(left,1)),
+                            swatch,side,fade=(.71,.82,1.,.93))
     for frame in (MOULDS[0],MOULDS[-1]):
         x,w,h = frame
         for lo,hi in zip(levels,levels[1:]):
@@ -582,6 +605,36 @@ def gunwales(p):
             (-4.27,1.686,1.275),(-4.083,1.660,1.298)],.017,FLAX)
 
 
+def life_buoy(p, center, facing):
+    # 压扁的软木胎，反光布沿弧面包边。外圈抓绳分四段，在穿带处收紧。
+    for quarter in range(4):
+        base = tau*(quarter+.5)/4
+        def radial(a):
+            return X*cos(base+a)+Y*sin(base+a)
+        angles = (-.17,.0,.17,.374,.58,.785,1.,1.20,tau/4-.17)
+        def skin(theta,k):
+            # 包带中央略隆起，两边共用胎体的边缘。
+            thick = .004 if theta==0 else 0.
+            angle = k*tau/10
+            return (center+radial(theta)*(.293+(.088+thick)*cos(angle))
+                    +facing*(.069+thick)*sin(angle))
+        for i,(a,b) in enumerate(zip(angles,angles[1:])):
+            color = BONE if i<2 else (0xCA633A,0xBF5232,0xC75D33,0xB74D2D)[quarter]
+            for j in range(10):
+                pts = (skin(a,j),skin(b,j),skin(b,j+1),skin(a,j+1))
+                angle=(j+.5)*tau/10
+                normal=radial((a+b)*.5)*cos(angle)+facing*sin(angle)
+                p.plane(pts,color,normal,tone=.91+.09*normal.y,soft=True)
+        path=[]
+        for k in range(9):
+            f=k/8
+            path.append(center+radial(f*tau/4)*(.379+.056*sin(f*tau/2))
+                        -Y*(.019*sin(f*tau/2))+facing*.019)
+        p.cord(path,.012,FLAX,6)
+        p.shaft(center+radial(0)*.354+facing*.017,
+                center+radial(0)*.396+facing*.017,.021,BRONZE,sides=6)
+
+
 def cabin(p, panes):
     # The trunk narrows at the nose, sheltered by an overhanging roof.
     # Open the aft companionway and leave the wheel and chart desk visible.
@@ -662,16 +715,9 @@ def cabin(p, panes):
         for x in (.717,1.918,2.852):
             p.shaft((x,1.552,z),(x,1.552,s*1.108),.031,SLATE,sides=6)
         if s>0:
-            lifering = V((1.378,1.781,1.173))
-            p.hoop(lifering,X,Y,.298,.078,0xA25638,24,7)
-            p.hoop(lifering,X,Y,.397,.011,FLAX,16)
-            for k in range(4):
-                t = tau*(k+.34)/4
-                rail = X*cos(t)+Y*sin(t)
-                slope = Y*cos(t)-X*sin(t)
-                at = lifering+.296*rail
-                p.shaft(at-.048*slope,at+.048*slope,.087,CHALK,sides=9)
-            p.cord([(1.26,2.121,1.098),(1.378,2.16,1.206),(1.527,2.12,1.09)],.017,WET)
+            life_buoy(p,V((1.378,1.781,1.223)),Z)
+            p.cord([(1.26,2.121,1.098),(1.26,2.175,1.226),(1.378,2.147,1.299),
+                    (1.527,2.174,1.226),(1.527,2.12,1.09)],.017,WET)
         else:
             p.timber((1.334,1.754,-1.096),(.913,.333,.063),MOSS)
             for i in range(6):
@@ -726,6 +772,13 @@ def cabin(p, panes):
     p.timber((1.702,2.01,.292),(.381,.108,.408),WET,chamfer=.056)
     p.timber((1.502,2.171,.292),(.069,.345,.387),OAK,chamfer=.036)
 
+    # 左舷快取架挂在栏杆外侧，避开药箱和乘客的通道。
+    life_buoy(p,V((-1.918,1.682,-1.925)),-Z)
+    for x in (-2.106,-1.73):
+        p.cord([(x,1.922,-1.717),(x,2.003,-1.72),(x,2.012,-1.831),
+                (x,1.888,-1.836),(x,1.823,-1.906),(x,1.822,-1.982),
+                (x,1.873,-2.012)],.016,BRONZE,6)
+
 
 def roof(p):
     # Asymmetric shallow camber in five rolled metal sheets, guttered at
@@ -778,6 +831,54 @@ def roof(p):
             z=a+(b-a)*off
             v=y+off*(h-y)-.027
             p.shaft((-.371,v,z),(-.38,v,z),.010,0xA48D66,sides=7)
+
+
+def emergency_raft(p):
+    # 密封筏筒置于左舷屋面两只托座上。角部收圆，半壳合缝沿筒身伸展。
+    c=V((2.351,3.601,-.461))
+    shell=[(-.593,.118),(-.576,.164),(-.537,.187),(-.473,.194),
+           (.473,.194),(.537,.187),(.576,.164),(.593,.118)]
+    for i,((a,r),(b,t)) in enumerate(zip(shell,shell[1:])):
+        p.shaft(c+X*a,c+X*b,r,0xC3B496 if i!=3 else 0xD2C4A5,t,
+                sides=16,caps=False)
+    for s in (-1,1):
+        p.plane(circle(c+X*(s*.593),Y,Z,.118,16),CHALK,X*s)
+        p.shaft(c+Z*(s*.19)-X*.509,c+Z*(s*.19)+X*.509,.013,0x8C785D,sides=6)
+        seat=c+X*(s*.352)
+        p.timber(seat-Y*.226,(.143,.148,.43),MOSS,chamfer=.021)
+        p.timber(seat-Y*.163,(.091,.036,.448),WET,chamfer=.014)
+        # 宽织带压过圆肩，向下折入支座两端的扣件。
+        def strap(k):
+            return seat+.203*(Z*cos(k*tau/24)+Y*sin(k*tau/24))
+        for a in range(12):
+            b=a+1
+            p.plane([strap(a)-.036*X,strap(a)+.036*X,
+                     strap(b)+.036*X,strap(b)-.036*X],TILE,strap(a)-seat)
+        for d in (-1,1):
+            p.timber(seat+Z*(d*.203)-Y*.077,(.072,.157,.012),TILE)
+            p.timber(seat+Z*(d*.204)-Y*.112,(.088,.045,.028),BRONZE,chamfer=.008)
+
+
+def pennant(p):
+    # 旗面在升旗绳旁张紧，越往后越窄。两道斜向折痕打散平直的外缘。
+    pole=V((1.72,4.468,.06))
+    for s in (-1,1):
+        p.hoop(pole+Y*(s*.188),X,Z,.05,.009,BRONZE,10,5)
+    p.shaft(pole-X*.061-Y*.203,pole-X*.061+Y*.203,.013,FLAX,sides=6)
+    # 距桅、垂度、偏移、半幅与朝向。布面共用原船的双面顶点色材质。
+    folds=[(.061,0,0,.194,0),(.104,-.005,.003,.191,.016),
+           (.287,-.021,.086,.177,.041),(.421,-.012,.12,.161,.052),
+           (.562,.006,.112,.144,.042),(.698,.025,.063,.13,.042),
+           (.885,.019,.031,.108,.032),(1.097,-.016,.067,.081,.017),
+           (1.263,-.044,.147,.053,.015),(1.442,-.058,.179,.013,0)]
+    def fold(station,h):
+        length,drop,drift,height,skew=station
+        return pole+V((-length-h*skew,drop+h*height,drift+skew*(1-h*h)))
+    for i,(a,b) in enumerate(zip(folds,folds[1:])):
+        color=BONE if i in (0,3) else 0xC45632
+        for lo,hi,tone in ((-1.,-.17,.86),(-.17,.89,1.),(.89,1.,1.1)):
+            p.plane([fold(a,lo),fold(b,lo),fold(b,hi),fold(a,hi)],
+                    color,Z,tone,(.87,.98,1.,1.04))
 
 
 def mast(p):
@@ -1058,7 +1159,9 @@ def build():
     gunwales(hull)
     cabin(hull,windows)
     roof(hull)
+    emergency_raft(hull)
     mast(hull)
+    pennant(hull)
     deck_gear(hull)
     movable = [gangway(hull), *controls(hull)]
     root = marker("SaltBoat",(0,0,0))

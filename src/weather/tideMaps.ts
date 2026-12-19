@@ -111,11 +111,18 @@ export const fieldGLSL = /* glsl */ `
     float limit = max(abs(uv.x-.5),abs(uv.y-.5));
     float d = mix(pair.r,texture2D(chart,farUV).r,smoothstep(.477,.5,limit));
     d = mix(d,185.,smoothstep(.47,.5,max(abs(farUV.x-.5),abs(farUV.y-.5))));
+    // 闸板升离水面后，水色和倒影都应延续到下一段航道。
+    // 先让泡沫离开闸板，再淡出贴岸的浅色，避免留下一道横穿航道的浅滩。
     if (abs(p.y)<7.84) {
-      d = min(d,abs(p.x-(${sill.toFixed(3)}))-.14+3.*smoothstep(.37,.65,gates.x));
-      d = min(d,abs(p.x-(${westSill.toFixed(3)}))-.14+3.*smoothstep(.37,.65,gates.y));
+      vec2 clearance = abs(p.x-vec2(${sill.toFixed(3)},${westSill.toFixed(3)}))-.14;
+      clearance += 3.*smoothstep(.37,.65,gates);
+      clearance = mix(min(clearance,vec2(d)),vec2(d),smoothstep(.48,.84,gates));
+      d = min(clearance.x,clearance.y);
     }
-    if (abs(p.x+26.)<6.) d = min(d,abs(p.y+11.8)-.14+3.*smoothstep(.37,.65,floodOpen));
+    if (abs(p.x+26.)<6.) {
+      float edge = abs(p.y+11.8)-.14+3.*smoothstep(.37,.65,floodOpen);
+      d = mix(min(d,edge),d,smoothstep(.48,.84,floodOpen));
+    }
     return vec2(d,pair.g);
   }
   float margin(vec2 p) { return clearances(p).x; }

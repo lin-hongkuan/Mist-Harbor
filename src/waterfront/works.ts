@@ -1,4 +1,4 @@
-import { coast, mounts, plans, type XYZ, type XZ } from '../atlas.ts'
+import { coast, innerLevel, mounts, plans, type XYZ, type XZ } from '../atlas.ts'
 import { Batch } from '../paint.ts'
 import { rim } from '../terrain/channel.ts'
 import { landHeight } from '../terrain/height.ts'
@@ -25,30 +25,53 @@ function scupper(b: Batch, x: number, y: number, r: number) {
   }
 }
 
-/** All three staffs share the same sea datum and 1 m harbor stripe.
- * The sliding shoe in the chamber follows the changing water level. */
-function staff(b: Batch) {
-  b.box(0,1.741,.06,.766,4.01,.149,0x26272b)
-  b.box(0,1.726,.161,.604,3.886,.051,0x343e3d)
-  for (const sign of [-1,1]) {
-    b.box(.342*sign,1.74,.153,.05,4.02,.073,lead)
-    for (const h of [.413,2.518,3.575]) b.box(.34*sign,h,.192,.074,.185,.069,chain)
+// 白线的上沿就是内港水位。下沿受冲蚀，随船下沉时露出。
+function waterline(b:Batch,a:number,d:number,z:number) {
+  const n=Math.ceil((d-a)/.71)
+  let x=a, y=innerLevel-.11
+  for(let i=1;i<=n;i++) {
+    const u=a+(d-a)*i/n, h=innerLevel-.075-.062*b.rng()
+    b.face([[x,y,z],[u,h,z],[u,innerLevel,z],[x,innerLevel,z]],
+      [0x87826d,0xa39978,0xe3d9bc,0xc8bfa3])
+    if(b.rng()<.55) {
+      const w=(u-x)*.21
+      b.face([[u-w*2,h-.014,z+.004],[u,h-.014,z+.004],[u-w*.45,h+.064,z+.004]],0x515046)
+    }
+    x=u
+    y=h
   }
-  // Whitewash breaks up at the edges and fades down into the salt film.
-  for (const s of [-1,1]) {
-    const w = s>0 ? 1.76 : 1.13
-    b.face([[s*.36,.993,.118],[s*w,.99,.118],[s*(w-.15),1.092,.118],[s*.36,1.099,.118]],
-      [0xafaa91,0x807964,0xb4aa93,0xe5dcbf])
-    b.face([[s*w,1.068,.132],[s*(w+.19),1.05,.135],[s*w,1.09,.131]],0xa19b85)
+}
+
+// 三把水尺共用海面零点。整米数字和分米刻度分栏，避免滑标遮住读数。
+function staff(b: Batch) {
+  b.box(0,1.741,-.004,.8,4.01,.276,0x26272b)
+  b.box(0,1.726,.161,.66,3.886,.051,0x263c3e)
+  for (const sign of [-1,1]) {
+    b.box(.36*sign,1.74,.153,.063,4.02,.073,lead)
+    for (const h of [.413,2.518,3.575]) {
+      b.box(.36*sign,h,.192,.081,.185,.069,chain)
+      b.tube([.36*sign,h,.224],[.36*sign,h,.246],.028,brass,.028,6)
+    }
+  }
+  // 半米处分色。以面片绘制小刻度，整米刻线保留凸起的搪瓷边。
+  for(let j=0;j<3;j++) {
+    const y=j+.5
+    b.face([[.018,y,.189],[.317,y,.189],[.317,y+.5,.189],[.018,y+.5,.189]],
+      [0x653328,0x8b402c,0xa44b32,0x73342c])
   }
   for (let j=-1; j<36; j++) {
-    const len=j===10 ? .602 : j%10===0 ? .495 : j%5===0 ? .289 : j%2 ? .094 : .145
-    const color=j===10 ? calcite : j<=2 ? 0x908e7e : j>27 ? 0xba7452 : 0xb8b09a
-    const h=j===10 ? .094 : j%5===0 ? .047 : .019
-    b.box(.29-len*.5,j*.1+(j===10 ? .047 : 0),.191,len,h,.009,color,0,0,0,j===10 ? .13 : 0)
+    const y=j/10
+    if(j%10===0) {
+      const h=y===innerLevel ? .084 : .042
+      b.box(0,y-h*.5,.195,.646,h,.014,calcite)
+      continue
+    }
+    const x=j%5===0 ? .015 : j%2 ? .186 : .112
+    const h=j%5===0 ? .025 : .016
+    b.face([[x,y-h,.195],[.317,y-h,.195],[.317,y+h,.195],[x,y+h,.195]],calcite)
   }
   const mark = (x: number,y: number,u: number,v: number) => {
-    b.beam([x-.15,y,.198],[u-.15,v,.198],.028,0xc3baa1)
+    b.beam([x*1.33-.155,y,.196],[u*1.33-.155,v,.196],.043,calcite)
   }
   for (let j=0; j<=3; j++) {
     const y=j+.245
@@ -64,19 +87,24 @@ function staff(b: Batch) {
     if (j===1) {
       mark(-.05,y+.08,.012,y+.137)
       mark(.012,y+.137,.012,y-.137)
+      mark(-.054,y-.137,.069,y-.137)
     }
   }
-  b.tube([.528,-.12,.24],[.528,3.53,.24],.026,lead)
-  for (const y of [-.085,3.494]) b.box(.408,y,.213,.294,.05,.065,iron)
-  b.box(0,3.791,.106,1.029,.083,.378,iron)
+  b.tube([.596,-.204,.284],[.596,3.55,.284],.032,0xac956e)
+  for (const y of [-.186,3.494]) b.box(.483,y,.237,.335,.066,.163,iron)
+  b.box(.082,3.79,.113,1.384,.079,.538,iron,.078)
+  b.box(.082,3.72,.369,1.384,.083,.037,0x745642)
   b.box(0,3.678,.193,.563,.038,.114,0xd5ae75,0,0,0,.52)
 }
 
 function shoe(b: Batch) {
-  b.tube([.528,-.09,.24],[.528,.132,.24],.087,0x873c2f,.124)
-  b.tube([.528,.11,.24],[.528,.147,.24],.127,brass)
-  b.beam([.54,.029,.254],[.28,.028,.255],.055,0xac5a3c)
-  b.face([[.098,.04,.278],[.31,.149,.278],[.31,.023,.278]],0xb97448)
+  // 指针下缘与水面齐平，铜箍和导向套在放水的最后一刻仍能看清。
+  b.tube([.596,-.128,.284],[.596,.128,.284],.103,0xb94222,.155,10)
+  b.tube([.596,.122,.284],[.596,.172,.284],.159,0xe89a48,.148,10)
+  b.tube([.596,.171,.284],[.596,.224,.284],.086,brass,.066)
+  b.box(.455,.079,.301,.224,.156,.053,0xbe4921)
+  b.face([[.119,0,.329],[.469,0,.329],[.469,.157,.329]],[0xffcd76,0xe8632a,0xff923c],.19)
+  b.face([[.119,0,.329],[.469,.157,.329],[.469,.157,.274],[.119,0,.274]],0xefbe77)
 }
 
 export function gaugeFloat() {
@@ -91,10 +119,24 @@ function abutment(b: Batch, x: number, y: number) {
   // Narrow shoulders interrupt the long raking faces at old expansion joints.
   b.box(x,y*.5-.161,.145,.739,y-.281,.379,0x484544)
   b.box(x,y-.343,.193,.918,.226,.526,0x71665b)
-  b.box(x,1.174,.359,.221,2.93,.136,0x483631)
-  for (const h of [.581,2.008]) b.box(x,h,.397,.271,.119,.096,0x303032)
   b.face([[x-.18,1.129,.337],[x+.344,1.897,.338],[x+.348,y-.518,.339],[x-.243,y-.472,.34]],
     [0x3a3936,0x4c4943,0x6d655a,0x55514c])
+  // 立木外侧倒角，铁箍退到撞击面之后。护木顶端沿用两道闸的珐琅牌配色。
+  b.box(x,1.647,.386,.35,3.87,.147,0x44362f)
+  const end=Math.abs(x)>17 ? 0x306366 : 0x91452d
+  for(const h of [.581,2.008,3.53]) b.box(x,h,.404,.386,.119,.151,0x303032)
+  const edge=(side:number,h:number):XYZ=>[x+side*.136,h,.521]
+  for(const s of [-1,1]) {
+    b.face([[x+s*.175,-.284,.456],edge(s,-.284),edge(s,3.58),[x+s*.175,3.58,.456]],
+      [0x262b29,0x2f302c,0x85604d,0x503b34])
+  }
+  const strip=(a:number,d:number,c:number[])=>b.face([edge(-1,a),edge(1,a),edge(1,d),edge(-1,d)],c)
+  strip(-.284,1.07,[0x212729,0x242823,0x45372e,0x433f34])
+  strip(1.07,2.78,[0x4d4236,0x45352d,0x7b5847,0x69523f])
+  strip(2.78,3.19,[end])
+  strip(3.19,3.36,[0xcfc19e,0xe5d6ac,0xc5b592,0xdbcca7])
+  strip(3.36,3.58,[end])
+  b.box(x,3.592,.425,.379,.056,.227,chain)
 }
 
 /** Narrow intake pipes continue the two terminal stubs on the GLB hall. */
@@ -209,6 +251,7 @@ export function lockWalls() {
     scupper(b,16.31,1.11,.76)
     access(b,6.76,4.2)
     for (const x of [3.78,13,17.59,26.89]) abutment(b,x,4.2)
+    for(const [a,d] of [[4.15,6.41],[7.11,12.63],[17.96,26.52],[27.26,30.36]]) waterline(b,a,d,.136)
     parapet(b,3.19,6.28,4.2,-.634)
     parapet(b,7.22,17.81,4.2,-.634)
     parapet(b,22.36,30.60,4.2,-.634)
@@ -217,15 +260,21 @@ export function lockWalls() {
     for (const x of [-29.14,-22,-9.6,-3.78]) abutment(b,x,4.2)
     access(b,-20.1,4.2)
     scupper(b,-6.06,.89,.482)
+    for(const [a,d] of [[-28.77,-22.37],[-21.63,-20.45],[-19.75,-9.97],[-9.23,-6.76]]) waterline(b,a,d,.136)
     parapet(b,-30.31,-20.57,4.2,-.546)
     parapet(b,-19.68,-3.19,4.2,-.546)
   })
   b.at(mounts.gauge[0],0,mounts.gauge[2],0,()=>staff(b))
   b.at(-8.65,0,-6.40,Math.atan2(.7,7.1),()=>{
     staff(b)
-    b.at(0,1,0,0,()=>shoe(b))
+    waterline(b,-1.28,1.83,-.012)
+    b.at(0,innerLevel,0,0,()=>shoe(b))
   })
-  b.at(38.64,0,-7.977,.216,()=>{ staff(b); shoe(b) })
+  b.at(38.64,0,-7.977,.216,()=>{
+    staff(b)
+    waterline(b,-1.28,1.83,-.042)
+    shoe(b)
+  })
   return b.mesh('Stone cut · head and sea gauges')
 }
 

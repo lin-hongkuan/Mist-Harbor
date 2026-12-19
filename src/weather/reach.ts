@@ -145,10 +145,16 @@ const pigment = /* glsl */ `
     vec4 a = texture2D(eddies,(p*vec2(1.08,.194)+curl-flow*.94)/128.);
     vec4 b = texture2D(eddies,(p*vec2(.193,1.134)+curl-flow*.58)/128.);
     vec4 blades = mix(a,b,smoothstep(.28,.81,abs(view.z)));
+    // 一像素跨过多道波纹时，保留大块明暗，淡出细碎亮线。俯视近水与
+    // 贴水远眺的透视缩短不同，因此按实际像素覆盖范围过滤。
+    vec2 span = fwidth(p);
+    float footprint = max(span.x,span.y);
+    float detail = 1.-smoothstep(.09,.67,footprint);
+    float broad = 1.-smoothstep(.42,2.6,footprint);
     float crest = blades.r*.87 + .13*blades.g + .31*(swell.g-.5) + .064*(chops.g-.5);
     float edge = clamp(.65*fwidth(crest),.004,.15);
-    float cut = smoothstep(.482-edge,.495+edge,crest);
-    float light = smoothstep(.77-edge,.783+edge,crest+.15*(chops.r-.5));
+    float cut = mix(.5,smoothstep(.482-edge,.495+edge,crest),broad);
+    float light = smoothstep(.77-edge,.783+edge,crest+.15*(chops.r-.5))*detail;
 
     // Place a narrow dark contact line at the actual stem and transom. Keep
     // the reflected colour attached to the hull even on the outside of a turn.
@@ -162,7 +168,7 @@ const pigment = /* glsl */ `
     // cut changes the vertical reflection enough to split a roofline.
     float size = (.14+.86*smoothstep(0.,2.7,contact))
                * (1.-.81*smoothstep(8.,88.,depth));
-    vec2 wobble = .61*(blades.ba-.5)+.29*(swell.rb-.5)+.066*(chops.ba-.5);
+    vec2 wobble = .61*(blades.ba-.5)+.29*(swell.rb-.5)+.066*(chops.ba-.5)*detail;
     vec2 broken = size * (wobble*vec2(.044,.107) + vec2(.011,-.029)*(cut-.5));
     vec3 mirror = haze;
     if (abs(vHead-${innerLevel.toFixed(3)})<.01) {
@@ -183,7 +189,14 @@ const pigment = /* glsl */ `
     vec3 body = mix(vec3(.137,.175,.19),vec3(.213,.316,.333),skyward);
     float grazing = (1.-smoothstep(.0,.116,dip)) * (1.-above);
     body = mix(body,mix(vec3(.408,.53,.555),vec3(.489,.581,.587),facing),grazing);
-    body += (tide.a-.5)*.031 + (cut-.5)*.012;
+    // 风带中亮面连成长笔触，背风面保持较深的灰蓝。低频起伏与
+    // 倒影共用潮纹，遮阴和靠墙处收窄亮面。
+    float wind = smoothstep(.26,.74,tide.a+.33*(swell.r-.5));
+    float facet = smoothstep(.29,.69,crest+.15*(swell.r-.5));
+    float fetch = smoothstep(.12,3.7,contact)*(.53+.47*shade);
+    body += vec3(.051,.073,.082)*(wind-.5);
+    body += vec3(.036,.059,.063)*(facet-.5)*broad*(.34+.66*fetch);
+    body += vec3(.046,.084,.088)*wind*cut*fetch;
     // From the cliffs or an aerial view more of the bottom shows through.
     // Distance from the wet bank approximates a shallow shelf, with softer
     // pools between shelves. This display field never changes navigation.
@@ -201,27 +214,33 @@ const pigment = /* glsl */ `
     float shadow = 1.-smoothstep(.27,.55,mirror.g);
     float still = 1.-smoothstep(3.,19.,contact);
     float pigment = smoothstep(.066,.24,max(mirror.r,mirror.b)-mirror.g);
-    float reflectivity = .066+.091*skyward+.13*still+.263*shadow+.191*pigment;
-    reflectivity *= (.79+.21*cut)*(1.-above);
+    float reflectivity = .073+.116*skyward+.145*still+.263*shadow+.254*pigment;
+    reflectivity *= (.74+.26*cut)*(1.-above);
     vec3 tint = mirror*mix(vec3(.675,.72,.713),vec3(.864,.921,.935),shadow);
     vec3 color = mix(body,tint,reflectivity);
     // Silver breaks follow the same cloud gaps and occluders as the shore.
     float silk = pow(sunPath,73.)*smoothstep(.41,.77,mirror.g)*(1.-above)*shade;
     float pathDepth = 1.-smoothstep(.072,.26,abs(dip-normalize(saltSun).y));
-    float glints = smoothstep(.56,.64,chops.b+.44*(blades.a-.5));
+    float glints = smoothstep(.53-edge,.66+edge,chops.b+.44*(blades.a-.5))*detail;
     color += vec3(.78,.776,.68)*silk*pathDepth*(.74*light*glints+.103*cut);
     float silver = smoothstep(.748-edge,.763+edge,crest+.14*(chops.a-.5));
     float glimmer = smoothstep(.60,.83,swell.a+.18*(blades.a-.5));
     color += vec3(.113,.134,.125)*light*(.23+.77*shade)*(1.-above);
-    color += vec3(.49,.455,.346)*silver*glints*glimmer*shade*(1.-above)*(.27+.73*skyward);
+    color += vec3(.34,.329,.258)*silver*glints*glimmer*shade*(1.-above)*(.27+.73*skyward);
     // A desaturated jade shelf underneath the slim chalk line. Leave a
     // darker core where an overhanging hull or rock cuts off the light.
     float shelf = (1.-smoothstep(.26,6.+6.4*tide.x,bank))*(1.-above);
     vec3 shallows = mix(vec3(.168,.312,.314),vec3(.318,.532,.492),.69*tide.a+.31*facing);
     color += (shallows-color)*shelf*(.17+.44*shade)*(1.-.67*shadow);
-    color *= .67+.33*smoothstep(-.08,.56,bank);
-    color *= .47+.53*smoothstep(.0,.95,hull);
+    color *= .60+.4*smoothstep(-.08,.76,bank);
+    color *= .43+.57*smoothstep(.0,1.08,hull);
     ${seaWash}
+
+    // 沿倒影保留屋顶、船灯和木舷的暖色。水粉罩染之后才落这层颜色，
+    // 让反射的形状随浪切开，且不在被遮挡的水域添光。
+    float amber = smoothstep(.046,.25,mirror.r-mirror.b)*smoothstep(.22,.68,mirror.r);
+    color = mix(color,mirror*vec3(.91,.84,.73),
+      amber*(.17+.25*cut)*(.48+.52*still)*broad*(1.-above));
 
     // Broken bands of foam underneath the rock lips, small eddies beside
     // the stationary launch, and a sheet peeling away from its moving bow.
@@ -244,7 +263,7 @@ const pigment = /* glsl */ `
               * (1.-smoothstep(4.5,5.16,local.x))*power;
     float wave = .304+.14*sin(dot(p,vec2(1.8,2.7))-seconds*2.18)+.29*(blades.a-.5);
     float edgeFoam = (1.-smoothstep(.028,.118,abs(hull-wave)))*smoothstep(.38,.7,chops.g+.24*(swell.b-.5));
-    float foam = max(.68*shore,max(.53*edgeFoam,max(lace*(.45+.25*power*step(keel,hull)),bow*(.09+.63*cut))));
+    float foam = max(.68*shore*broad,max(.53*edgeFoam,max(lace*(.45+.25*power*step(keel,hull)),bow*(.09+.63*cut)))*detail);
     vec3 cream = mix(vec3(.509,.584,.586),vec3(.809,.805,.742),.68*shade+.29*facing);
     color = mix(color,cream,clamp(foam,0.,1.));
     float fog = saltAir(depth,vWater);
