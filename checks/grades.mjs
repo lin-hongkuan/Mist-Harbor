@@ -1,6 +1,10 @@
 import assert from 'node:assert/strict'
 import { site } from '../src/site.ts'
 import { terrainHeight } from '../src/terrain.ts'
+import { Batch } from '../src/paint.ts'
+import { flights } from '../src/paths/island.ts'
+import { roadLift } from '../src/paths/junctions.ts'
+import { Vector3 } from 'three'
 
 // 按实际地表三角形插值，每半米沿路测一次，横穿车行面共取九点。
 const samples=[]
@@ -40,3 +44,28 @@ for(const [lo,hi,g,r,c] of [
   }
   console.log(lo,hi,rows.length,...peaks)
 }
+
+// 人能踏着土路通过时，单靠碰撞测试发现不了路床遮住石阶。
+// 在实际上传的三角面上取样，包含折角的外沿和两端的接坡石。
+const stone=new Batch()
+for(const r of site.roads)flights(stone,r)
+const {index,attributes:{position}}=stone.mesh('山路踏石').geometry
+const a=new Vector3(),b=new Vector3(),c=new Vector3(),p=new Vector3(),normal=new Vector3()
+let faces=0,checked=0,min=Infinity
+for(let i=0;i<index.count;i+=3){
+  a.fromBufferAttribute(position,index.getX(i))
+  b.fromBufferAttribute(position,index.getX(i+1)).sub(a)
+  c.fromBufferAttribute(position,index.getX(i+2)).sub(a)
+  normal.crossVectors(b,c)
+  if(Math.abs(normal.y)<1e-6)continue
+  faces++
+  for(let j=0;j<=8;j++)for(let k=0;k+j<=8;k++){
+    p.copy(a).addScaledVector(b,j/8).addScaledVector(c,k/8)
+    const gap=p.y-terrainHeight(p.x,p.z)-roadLift
+    if(gap<.001)assert.fail(`踏面埋入路床 (${p.x.toFixed(3)}, ${p.z.toFixed(3)})，净空 ${gap.toFixed(4)} 米`)
+    min=Math.min(min,gap)
+    checked++
+  }
+}
+assert.ok(faces>0)
+console.log('山路踏面',faces,'个三角形，',checked,'次路床净空采样，最小值',min.toFixed(4),'米')

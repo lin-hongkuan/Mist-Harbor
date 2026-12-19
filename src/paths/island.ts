@@ -7,7 +7,7 @@ import { course, handrails, move, slab, type Strip } from './course.ts'
 import { culvert, overCulvert } from './culvert.ts'
 import { type Paving } from './surface.ts'
 import { shoulders, shorePaths, sharedBlock } from './setts.ts'
-import { roadBed, type RoadBed } from './junctions.ts'
+import { roadBed, roadLift, type RoadBed } from './junctions.ts'
 
 type Road = (typeof site.roads)[number]
 const height = (x:number,z:number) => terrainHeight(x,z)
@@ -97,19 +97,62 @@ function thoroughfare(bed:RoadBed,r:Road) {
   }
 }
 
-// Only the treads, exposed risers and cheeks show on a long hill flight.
-// Building one complete box per stone would bury most of its geometry.
-function steps(b:Batch,{point:p,half:w,rise}:Strip) {
-  const n=Math.ceil(Math.abs(rise)/.181), offset=rise/(2*n)
+// 山路按坡面实测每级高侧的两角。弯道中线可能高于两端的连线，
+// 用横截面上的最高余量把整块踏石抬出路床，保留横向排水坡。
+function hillCuts({point:p,half:w,rise}:Strip) {
+  const liftAboveGround=roadLift+.015
+  const at=(t:number)=>{
+    const a=p(t,-w),b=p(t,w)
+    a[1]=height(...plane(a))+liftAboveGround
+    b[1]=height(...plane(b))+liftAboveGround
+    let lift=0
+    for(let j=1;j<6;j++){
+      const k=j/6
+      const x=a[0]+(b[0]-a[0])*k,z=a[2]+(b[2]-a[2])*k
+      lift=Math.max(lift,height(x,z)+liftAboveGround-a[1]-(b[1]-a[1])*k)
+    }
+    a[1]+=lift
+    b[1]+=lift
+    return [a,b]
+  }
+  // 陡处按变化最大的一侧细分，避免只按长坡平均坡度定级数。
+  const first=Math.ceil(Math.abs(rise)/.16)
+  for(let n=first;;n++){
+    const cuts=Array.from({length:n+1},(_,i)=>at(i/n))
+    if(n>=first*2||cuts.every((pair,i)=>!i||pair.every((p,k)=>Math.abs(p[1]-cuts[i-1][k][1])<=.163)))return cuts
+  }
+}
+
+function steps(b:Batch,s:Strip,hill?:{start:boolean,end:boolean}) {
+  const {point:p,half:w,rise}=s
+  const cuts=hill?hillCuts(s):undefined
+  const n=cuts?cuts.length-1:Math.ceil(Math.abs(rise)/.181), offset=rise/(2*n)
   const edge=rise>0
   for(let j=0;j<n;j++){
     const u=j/n,v=(j+1)/n
     const a=p(u,-w,offset),c=p(u,w,offset),d=p(v,w,-offset),e=p(v,-w,-offset)
-    const base=shade(0x8d7962,.89+.16*b.rng())
-    b.face([a,c,d,e],[base,base,shade(base,.89),base])
+    const high=cuts?.[edge?j+1:j],low=cuts?.[edge?j:j+1]
+    if(high){
+      a[1]=e[1]=high[0][1]
+      c[1]=d[1]=high[1][1]
+    }
     const left=edge?a:e,right=edge?c:d
+    const landing=hill&&(edge?hill.start&&j===0:hill.end&&j===n-1)
+    if(low){
+      // 石面向外微倾。土径上阶的第一块石头斜铺，只露出半级立面。
+      const blend=landing?.5:.12
+      left[1]+=(low[0][1]-left[1])*blend
+      right[1]+=(low[1][1]-right[1])*blend
+    }
+    const base=shade(0x8d7962,.89+.16*b.rng())
+    const worn=shade(base,1.081),back=shade(base,.92)
+    b.face([a,c,d,e],edge?[worn,base,back,base]:[base,back,base,worn])
     const h=-Math.abs(2*offset)
-    b.face([left,move(left,h),move(right,h),right],0x514638)
+    const heel=(v:XYZ,k:number)=>low&&!landing?low[k]:move(v,landing?-.26:h)
+    b.face([left,heel(left,0),heel(right,1),right],0x514638)
+    if(high&&hill&&(edge?hill.end&&j===n-1:hill.start&&j===0)){
+      b.face([high[0],high[1],move(high[1],-.26),move(high[0],-.26)],0x584c3e)
+    }
     for(const [l,r] of [[a,e],[c,d]]){
       const toe=([x,y,z]:XYZ):XYZ=>[x,Math.min(y-.27,height(x,z)-.12),z]
       b.face([l,r,toe(r),toe(l)],0x584c3e)
@@ -119,12 +162,10 @@ function steps(b:Batch,{point:p,half:w,rise}:Strip) {
 
 /** Short flights are confined to the steepest stretches. The two ends
  * meet a landing cut from the actual surveyed surface, in both directions. */
-function flights(b:Batch,r:Road) {
+export function flights(b:Batch,r:Road) {
   if(r.kind==='main')return
   const width=Math.min(2.43,r.width*.82)
-  // R074 横接 R073，R083 从 R082 分出。将交会处的半级高差
-  // 埋进路床，使上行首级和支路铺面齐平，再逐级接回正常标高。
-  const fork=r.id==='R073'?4:r.id==='R083'?1:-1
+  const strips:Strip[]=[]
   for(let i=1;i<r.points.length;i++) {
     if(sharedBlock(r.id,i-1)||(r.id==='R084'&&i===1))continue
     const a=r.points[i-1], c=r.points[i]
@@ -134,7 +175,7 @@ function flights(b:Batch,r:Road) {
     const dt=len/n
     function at(j:number):XYZ {
       const x=a[0]+(c[0]-a[0])*j/n, z=a[1]+(c[1]-a[1])*j/n
-      return [x,height(x,z)+.089,z]
+      return [x,height(x,z),z]
     }
     let start=at(0)
     for(let j=1;j<=n;j++) {
@@ -143,16 +184,23 @@ function flights(b:Batch,r:Road) {
       if(slope>.34 && slope<.72 && !overCulvert(r,i,(j-1)*dt,j*dt)){
         // 前后梯段共用角平分线，踏步沿弯道逐级收放。
         // 两段独立平切会让内弯重叠两级、外弯露出较低的路床。
-        const line=[j===1&&i-1===fork?move(start,-.12):start,
-          j===n&&i===fork?move(end,-.12):end]
+        const line=[start,end]
         const before=j===1&&i>1?r.points[i-2]:undefined
         const after=j===n?r.points[i+1]:undefined
         if(before)line.unshift([before[0],0,before[1]])
         if(after)line.push([after[0],0,after[1]])
-        steps(b,course(line,width)[before?1:0])
+        strips.push(course(line,width)[before?1:0])
       }
       start=end
     }
+  }
+  const joins=(a?:Strip,c?:Strip)=>{
+    if(!a||!c)return false
+    const [x,,z]=a.point(1),[u,,v]=c.point(0)
+    return Math.hypot(x-u,z-v)<.001
+  }
+  for(const [i,s] of strips.entries()){
+    steps(b,s,{start:!joins(strips[i-1],s),end:!joins(s,strips[i+1])})
   }
 }
 

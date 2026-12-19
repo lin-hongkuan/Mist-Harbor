@@ -2,6 +2,8 @@ import type { XZ } from '../atlas.ts'
 import type { Paving, Tint } from './surface.ts'
 import type { Station } from './setts.ts'
 
+export const roadLift=.049
+
 type Panel = {
   poly:XZ[], tint:Tint, station?:Station
   left:number, right:number, top:number, bottom:number
@@ -66,11 +68,11 @@ export function roadBed(surface:Paving) {
         const outside:XZ[][]=[]
         for(const piece of pieces){
           const crossing=divide(piece,q.poly,outside)
-          if(crossing && j<i)surface.cover(crossing,.049,p.tint,open)
+          if(crossing && j<i)surface.cover(crossing,roadLift,p.tint,open)
         }
         pieces=outside
       }
-      for(const piece of pieces)surface.cover(piece,.049,p.tint,station)
+      for(const piece of pieces)surface.cover(piece,roadLift,p.tint,station)
     }
   }
   return {add,lay}
