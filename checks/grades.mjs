@@ -47,8 +47,9 @@ for(const [lo,hi,g,r,c] of [
 
 // 人能踏着土路通过时，单靠碰撞测试发现不了路床遮住石阶。
 // 在实际上传的三角面上取样，包含折角的外沿和两端的接坡石。
-const stone=new Batch()
-for(const r of site.roads)flights(stone,r)
+// 石面净空与扶手接地分开测。立柱底座应当埋入踏面。
+const stone=new Batch(),rails=new Batch()
+for(const r of site.roads)flights(stone,r,rails)
 const {index,attributes:{position}}=stone.mesh('山路踏石').geometry
 const a=new Vector3(),b=new Vector3(),c=new Vector3(),p=new Vector3(),normal=new Vector3()
 let faces=0,checked=0,min=Infinity

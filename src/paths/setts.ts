@@ -217,7 +217,13 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
         const rise=terrainHeight(m,n)-terrainHeight(a,c)
         if(crossing(a,c,r)||a>-82||c<25||
           gaps.some(([x,radius,z])=>(x-a)**2+(z-c)**2<radius*radius))continue
-        if(rise<-.88) {
+        // 上城路下方的窄台地掩住了挡墙后的落差，沿这一侧再探到两米处。
+        let cliff=rise<-.88
+        if(!cliff&&r.id==='R040'&&index===1&&side===1&&rise<-.4){
+          const [farX,,farZ]=p(t,(w+2)*side)
+          cliff=terrainHeight(farX,farZ)-terrainHeight(a,c)<-4
+        }
+        if(cliff) {
           // A low stone sill and iron handrail protect the downhill edge.
           const left=i/count,right=(i+1)/count
           masonry(b,pt(u,w-.18,.235),pt(v,w-.18,.235),pt(v,w,.235),pt(u,w,.235),stone,.42)

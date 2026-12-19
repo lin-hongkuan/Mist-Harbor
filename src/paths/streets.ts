@@ -162,9 +162,13 @@ export function west(b:Batch) {
   pavingStrips(b,[{...door,point:(t,side=0,h=0)=>
     along([x-side,y+h,z],door.point(1,side,h),t)},...yard])
   paved(b,routes.c27.slice(0,5),1.74)
-  // 屋后两条路同切一道斜口，走到干货仓前与另外两条支路共用一座石坪。
+  // 后巷的末段由 1.81 米收至仓前的 1.69 米。两侧均与下一段共用切口，
+  // 路基、石板和灰缝使用同一组端点，避免在转角留下错台。
   const alley=course([...routes.c28,routes.c29[1]],1.81).slice(0,-1)
   const store=course([routes.c28.at(-2)!,...routes.c29],1.69).slice(1)
+  const last=alley.at(-1)!, next=store[0]
+  alley[alley.length-1]={...last,point:(t,side=0,h=0)=>
+    along(last.point(0,side,h),next.point(0,side*next.half/last.half,h),t)}
   const rear=course(routes.c31.slice(3),1.71)
   const east=course(routes.c32,1.694)
   stoneCourt(b,cells.dry_store,[{path:store,end:1},{path:rear,end:1},{path:east,end:0}],1.27)

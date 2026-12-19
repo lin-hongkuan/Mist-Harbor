@@ -3,7 +3,7 @@ import type { XYZ, XZ } from '../atlas.ts'
 import { site } from '../site.ts'
 import { terrainHeight } from '../terrain.ts'
 import { Batch, shade } from '../paint.ts'
-import { course, handrails, move, slab, type Strip } from './course.ts'
+import { along, course, handrails, move, railing, slab, type Strip } from './course.ts'
 import { towerEdge, towerSlope } from './highwalk.ts'
 import { culvert, overCulvert } from './culvert.ts'
 import { type Paving } from './surface.ts'
@@ -92,6 +92,14 @@ function thoroughfare(bed:RoadBed,r:Road) {
       const rut=.053*Math.cos((tread+.056*Math.sin(x*.12))*6.41)
       return shade(c,1.032-.141*tread+facet+rut)
     }
+    if(r.id==='R070'&&i===2){
+      // 联络街在 5 号梯下收口。保留梯脚转身用的石坪，两边斜切到
+      // c28 路基以内，余下通往仓前的路面由上层石巷承托。
+      bed.add([plane(p(0,-w)),plane(p(0,w)),[-50.87,30.65],[-50.53,29.77],[-51.3,28.28]],
+        ()=>0x76695a,(x,z)=>[start+(x-x0)*ux+(z-z0)*uz,(z-z0)*ux-(x-x0)*uz,9])
+      continue
+    }
+
     const entry=r.id==='R084'&&i===0 ? (23.8-z0)/(z1-z0) : 0
     bed.add([plane(p(entry,-w)),plane(p(entry,w)),plane(p(1,w)),plane(p(1,-w))],
       tone,stone||cottages?(x,z)=>[start+(x-x0)*ux+(z-z0)*uz,(z-z0)*ux-(x-x0)*uz,court?9:cottages?-w:w]:undefined)
@@ -124,7 +132,7 @@ function hillCuts({point:p,half:w,rise}:Strip) {
   }
 }
 
-function steps(b:Batch,s:Strip,hill?:{start:boolean,end:boolean}) {
+function steps(b:Batch,s:Strip,hill?:{start:boolean,end:boolean,side:number,posts:XYZ[]}) {
   const {point:p,half:w,rise}=s
   const cuts=hill?hillCuts(s):undefined
   const n=cuts?cuts.length-1:Math.ceil(Math.abs(rise)/.181), offset=rise/(2*n)
@@ -148,6 +156,12 @@ function steps(b:Batch,s:Strip,hill?:{start:boolean,end:boolean}) {
     const base=shade(0x8d7962,.89+.16*b.rng())
     const worn=shade(base,1.081),back=shade(base,.92)
     b.face([a,c,d,e],edge?[worn,base,back,base]:[base,back,base,worn])
+    if(hill?.side){
+      // 踏面沿 a、d 对角线剖分。由外边中点向对角线中点内收，
+      // 柱心落在实铺石面上，随横坡和首级半高一起调整。
+      const rim=hill.side>0?along(c,d,.5):along(a,e,.5)
+      hill.posts.push(along(rim,along(a,d,.5),.102/w))
+    }
     const h=-Math.abs(2*offset)
     const heel=(v:XYZ,k:number)=>low&&!landing?low[k]:move(v,landing?-.26:h)
     b.face([left,heel(left,0),heel(right,1),right],0x514638)
@@ -163,10 +177,10 @@ function steps(b:Batch,s:Strip,hill?:{start:boolean,end:boolean}) {
 
 /** Short flights are confined to the steepest stretches. The two ends
  * meet a landing cut from the actual surveyed surface, in both directions. */
-export function flights(b:Batch,r:Road) {
+export function flights(b:Batch,r:Road,rails=b) {
   if(r.kind==='main')return
   const width=Math.min(2.43,r.width*.82)
-  const strips:Strip[]=[]
+  const strips:(Strip&{side:number})[]=[]
   for(let i=1;i<r.points.length;i++) {
     if(sharedBlock(r.id,i-1)||(r.id==='R084'&&i===1))continue
     const a=r.points[i-1], c=r.points[i]
@@ -190,7 +204,10 @@ export function flights(b:Batch,r:Road) {
         const after=j===n?r.points[i+1]:undefined
         if(before)line.unshift([before[0],0,before[1]])
         if(after)line.push([after[0],0,after[1]])
-        strips.push(course(line,width)[before?1:0])
+        // 上城路两侧的长梯背靠下层屋顶，朝向陡坎的一侧设扶手。
+        // 南岸田路按下坡方向编号，护栏在负侧。
+        const side=r.id==='R046'&&i===3?1:r.id==='R079'&&i===10?-1:0
+        strips.push({...course(line,width)[before?1:0],side})
       }
       start=end
     }
@@ -200,8 +217,22 @@ export function flights(b:Batch,r:Road) {
     const [x,,z]=a.point(1),[u,,v]=c.point(0)
     return Math.hypot(x-u,z-v)<.001
   }
+  const posts:XYZ[]=[]
   for(const [i,s] of strips.entries()){
-    steps(b,s,{start:!joins(strips[i-1],s),end:!joins(s,strips[i+1])})
+    const end=!joins(s,strips[i+1])
+    steps(b,s,{start:!joins(strips[i-1],s),end,side:s.side,posts})
+    if(s.side&&(end||s.side!==strips[i+1].side)){
+      // 按实际步深分柱，跨过连续梯段的分缝，首末柱止于梯内。
+      const anchors=[posts[0]]
+      for(const p of posts.slice(1,-1)){
+        const [x,,z]=anchors.at(-1)!
+        if(Math.hypot(p[0]-x,p[2]-z)>=.92)anchors.push(p)
+      }
+      const last=posts.at(-1)!, [x,,z]=anchors.at(-1)!
+      if(Math.hypot(last[0]-x,last[2]-z)<.61)anchors.pop()
+      railing(rails,[...anchors,last])
+      posts.length=0
+    }
   }
 }
 

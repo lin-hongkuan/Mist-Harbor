@@ -46,7 +46,7 @@ export const along = (a: XYZ, b: XYZ, u: number): XYZ => [
   a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u,
 ]
 
-function railing(b:Batch,points:XYZ[]) {
+export function railing(b:Batch,points:XYZ[]) {
   const iron=0x353e40,band=0x99744e
   let prev:XYZ|undefined
   for(const at of points){
@@ -164,7 +164,8 @@ export function flagstones(b: Batch, s: Strip, base = 0x76695a, stairs = true) {
     flight(b,s,false)
     return
   }
-  ribbon(b,s,.014,.45,shade(base,.67))
+  const bed=.014
+  ribbon(b,s,bed,.45,shade(base,.67))
   const n = Math.max(1,Math.floor(run/.872))
   let a = 0
   for (let i = 1; i <= n; i++) {
@@ -177,6 +178,10 @@ export function flagstones(b: Batch, s: Strip, base = 0x76695a, stairs = true) {
       b.face([p(a,-w),p(a,split-.005),p(joint,split-.005),p(joint,-w)],[lip,c,c,c])
       b.face([p(a,split+.005),p(a,w),p(joint,w),p(joint,split+.005)],[c,lip,lip,c])
     } else b.face([p(a,-w),p(a,w),p(joint,w),p(joint,-w)],[c,lip,lip,c])
+    // 封住两侧石板边缘到灰浆层之间的空隙，板间保留九毫米灰缝。
+    for(const [u,v,side] of [[a,joint,-w],[joint,a,w]]){
+      b.face([p(u,side),p(v,side),p(v,side,-bed),p(u,side,-bed)],lip)
+    }
     if (b.rng() < .24) {
       // 沿拼缝留窄小凿痕，正面和石板法线一致。
       const k = (b.rng() - .5) * w, m = a + (joint-a) * .21

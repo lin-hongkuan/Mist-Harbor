@@ -3,23 +3,20 @@ import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
 import { site } from '../site.ts'
 import { terrainHeight } from '../terrain.ts'
+import { course } from './course.ts'
 
-// 按原路折线量里程，段号从 1 起算，正侧为 (-dz, dx)。
-// 路肩外 3 米处有连续陡坎的几处石阶。两端退回直线内，空出折角、
-// 巡护径与山间支路的岔口。第六段溪桥已自带护栏。
-type Reach = [segment:number, side:number, start:number, end:number]
+// 段号从 1 起算，正侧为 (-dz, dx)。起讫里程分别从首段和末段的起点量起。
+// 连续陡坎共用转角桩。岔道和已有扶手的第六段溪桥仍留出口。
+type Reach = [first:number, side:1|-1, start:number, end:number, last?:number]
 const ledges:[string,string,Reach[]][]=[
   ['R072','upland',[
-    [2,1,7.4,23.2],[3,-1,2,10.2],[3,1,2.7,10.5],
-    [4,1,15.8,24.4],[4,-1,19,24.4],
+    [2,1,7.4,10.5,3],[3,-1,2,10.2],[4,1,15.8,24.4],[4,-1,19,24.4],
   ]],
-  ['R073','east ascent',[
-    [1,-1,27.8,48.7],[1,1,26.4,48.1],[2,-1,2,25.8],[2,1,3.9,14.2],
-  ]],
+  ['R073','east ascent',[[1,-1,27.8,25.8,2],[1,1,26.4,14.2,2]]],
   ['R073','fork',[[5,1,3.7,21.2],[5,1,26.8,40.1]]],
   ['R074','spur',[[1,-1,3.6,9.3]]],
   ['R073','saddle',[[8,-1,10,48.3],[8,1,32.7,47.9]]],
-  ['R073','west descent',[[10,-1,20.6,25.35],[11,-1,1.8,30.2],[12,-1,2,24.7]]],
+  ['R073','west descent',[[10,-1,20.6,24.7,12]]],
 ]
 
 const iron=0x414446
@@ -79,29 +76,40 @@ export function cliffRails(scene:Scene) {
   for(const [index,[id,name,reaches]] of ledges.entries()){
     const road=site.roads.find(r=>r.id===id)!
     const b=new Batch(7291+index)
-    for(const [i,side,start,end] of reaches){
-      const [x,z]=road.points[i-1], [u,v]=road.points[i]
-      const angle=Math.atan2(v-z,u-x), dx=Math.cos(angle), dz=Math.sin(angle)
-      const ground=(s:number,k:number)=>terrainHeight(x+dx*s-dz*k,z+dz*s+dx*k)
+    const strips=course(road.points.map(([x,z])=>[x,0,z]),road.width)
+    for(const [first,side,start,end,last=first] of reaches){
       const edge=side*road.width*.5, offset=edge+side*.214
-      const count=Math.ceil((end-start)/2.83)
-      b.at(x,0,z,-angle,()=>{
-        let prev:XYZ|undefined
-        for(let j=0;j<=count;j++){
-          const s=start+(end-start)*j/count
-          const at:XYZ=[s,ground(s,edge)+1.08+.034*b.rng(),offset]
-          let min=ground(s,offset),max=min
-          for(let k=0;k<8;k++){
-            const a=k*Math.PI/4
-            const h=ground(s+.18*Math.cos(a),offset+.18*Math.sin(a))
-            min=Math.min(min,h)
-            max=Math.max(max,h)
-          }
-          post(b,at,min-.13,max+.085,j===0?-1:j===count?1:0)
-          if(prev)cable(b,prev,at)
-          prev=at
+      let cornerHeight=0
+      for(let i=first;i<=last;i++){
+        const [x,z]=road.points[i-1], [u,v]=road.points[i]
+        const angle=Math.atan2(v-z,u-x), dx=Math.cos(angle), dz=Math.sin(angle)
+        const ground=(s:number,k:number)=>terrainHeight(x+dx*s-dz*k,z+dz*s+dx*k)
+        // 取两段路肩平行线的交点，绳子不会横穿内弯或在外弯断开。
+        const joint=(t:number)=>{
+          const [a,,c]=strips[i-1].point(t,offset)
+          return (a-x)*dx+(c-z)*dz
         }
-      })
+        const from=i===first?start:joint(0),to=i===last?end:joint(1)
+        const count=Math.ceil((to-from)/2.83)
+        b.at(x,0,z,-angle,()=>{
+          let prev:XYZ=[from,cornerHeight,offset]
+          for(let j=i===first?0:1;j<=count;j++){
+            const s=from+(to-from)*j/count
+            const at:XYZ=[s,ground(s,edge)+1.08+.034*b.rng(),offset]
+            let min=ground(s,offset),max=min
+            for(let k=0;k<8;k++){
+              const a=k*Math.PI/4
+              const h=ground(s+.18*Math.cos(a),offset+.18*Math.sin(a))
+              min=Math.min(min,h)
+              max=Math.max(max,h)
+            }
+            post(b,at,min-.13,max+.085,j===0?-1:j===count&&i===last?1:0)
+            if(j)cable(b,prev,at)
+            prev=at
+          }
+          cornerHeight=prev[1]
+        })
+      }
     }
     const mesh=b.mesh('Outer paths · cliff ropes · '+name)
     mesh.userData.pathRange=135
