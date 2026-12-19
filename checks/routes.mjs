@@ -3,13 +3,18 @@ import {BoxGeometry,Mesh,Scene,Vector3} from 'three'
 import {terrainHeight} from '../src/terrain.ts'
 import {townSurface} from './townSurface.mjs'
 import {checkEntrances} from './entrances.mjs'
+import {checkVergeDetails} from './vergeDetails.mjs'
+import {checkRails} from './rails.mjs'
 import {walkingSurface} from '../src/visitor/surface.ts'
 import {arrivals} from '../src/visitor/walk.ts'
 import {site} from '../src/site.ts'
 import {footpaths} from '../src/walk.ts'
 import {course} from '../src/paths/course.ts'
 
-const surface=await townSurface()
+const surface=await townSurface(scene=>{
+  checkRails(scene)
+  checkVergeDetails(scene)
+})
 
 let samples=0,maxStep=0
 const failures=[]

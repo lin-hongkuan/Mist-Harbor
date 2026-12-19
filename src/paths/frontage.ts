@@ -76,7 +76,7 @@ class Stonework extends Batch {
 }
 
 // 整段石阶只有一层外皮，相邻踏步共用边，不在每级内部叠放两堵墙。
-function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false) {
+function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false,previous?:XYZ) {
   const {point:p,run,half:w,rise}=s
   const start=p(0)[1], end=start+rise
   const count=ramp?1:Math.max(1,Math.min(Math.floor(run/.218),Math.ceil(Math.abs(rise)/.163)))
@@ -113,6 +113,7 @@ function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false) {
     floor=Math.min(floor,terrainHeight(x,z)-.16)
   }
   const foot=([x,,z]:XYZ):XYZ=>[x,floor,z]
+  let toeDrop=0
   for(let i=0;i<count;i++){
     const h=levels[i]
     const [a,c]=rim(i,ramp?start:h), [d,e]=rim(i+1,ramp?end+(curb?.042:0):h)
@@ -120,8 +121,10 @@ function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false) {
     // 保持内沿接缝和原有进深，石板不向车道延伸。
     if(curb&&!ramp&&i===count-1){
       const drop=Math.min(.18,run*(1-at(i))*.54)
+      const toe=rail>0?e:d, before=toe[1]
       d[1]=Math.max(d[1]-drop,Math.min(d[1],road(-w)+.146))
       e[1]=Math.max(e[1]-drop,Math.min(e[1],road(w)+.146))
+      toeDrop=before-toe[1]
     }
     const color=shade(0x86765f,.914+b.rng()*.132)
     const light=shade(color,1.099)
@@ -136,26 +139,30 @@ function stairs(b:Stonework,s:Strip,rail=0,ramp=false,curb=false) {
     if(i===count-1)b.wall(d,e,foot(e),foot(d))
   }
   if(!rail)return
-  const pos=(t:number,h:number)=>{
-    const a=p(t,rail*(w-.063))
-    const index=Math.max(0,Math.min(count-1,Math.floor((t-landing)*count/(1-landing))))
-    a[1]=levels[index]+h+tilt(t,rail*(w-.063))
-    return a
-  }
   const posts=Math.max(1,Math.ceil(run/1.54))
-  let last:XYZ|undefined
-  for(let i=0;i<=posts;i++){
-    const t=.07/run+(1-.14/run)*i/posts
-    const top=pos(t,.899)
-    b.tube(pos(t,-.086),top,.026,0x403d39,.024,5)
-    b.tube(pos(t,-.043),pos(t,.079),.052,0x423c35,.042,6)
-    b.tube(pos(t,.84),pos(t,.873),.036,0xa37d4f,.037,7)
+  const sideOffset=rail*(w-.063)
+  // 连续梯段共用转角柱。六角底座须整圈坐在同一踏面上，末柱随路缘降坡。
+  let first:XYZ|undefined,last=previous
+  for(let i=previous?1:0;i<=posts;i++){
+    const u=i/posts
+    const index=Math.max(0,Math.min(count-1,Math.floor((u-landing)*count/(1-landing))))
+    const a=at(index),c=at(index+1), margin=Math.min(.10/run,(c-a)/2)
+    const t=Math.min(c-margin,Math.max(a+margin,u))
+    const base=p(t,sideOffset)
+    base[1]=levels[index]+tilt(t,sideOffset)
+    if(index===count-1)base[1]-=toeDrop*(t-a)/(c-a)
+    const top=move(base,.899)
+    first??=top
+    b.tube(move(base,-.086),top,.026,0x403d39,.024,5)
+    b.tube(move(base,-.043),move(base,.079),.052,0x423c35,.042,6)
+    b.tube(move(base,.84),move(base,.873),.036,0xa37d4f,.037,7)
     if(last){
       b.tube(last,top,.031,0x423b33,.03,5)
       if(Math.abs(rise)>.68)b.tube(move(last,-.456),move(top,-.456),.017,0x423e39,.017,5)
     }
     last=top
   }
+  if(first&&last)return {first,last}
 }
 
 /** The town hall has three bays, served by a single broad stair. It lands
@@ -220,18 +227,21 @@ function mouths(b:Stonework,d:Door,i:number) {
   if(i===8) {
     const walk=course([at,[-54.12,at[1],lane],[-52.65,store,lane],[west-.59,store,lane]],1.18)
     stairs(b,walk[0],0,true)
-    stairs(b,walk[1],-1)
-    stairs(b,walk[2],-1)
+    const corner=stairs(b,walk[1],-1)
+    stairs(b,walk[2],-1,false,false,corner?.last)
   } else if(i===9) {
     // c29 斜穿梯脚，末级稍向下延伸，让西侧也搭在石路上。
     const line=course([at,[west,store,lane+.59],[west,store,lane-.59],[west,3.39,31.065]],1.18)
     stairs(b,line[0],0,true)
     stairs(b,line[1])
-    stairs(b,line[2],1)
-  } else {
+    const downhill=stairs(b,line[2],1)
     // 旧盐仓后檐伸出墙面，石廊内移，让贴近栏杆的行人也能通过。
-    const walk=course([at,[-37.736,lower,40.91],[-42.31,lower,41.023],[-45.03,store,lane],[west+.59,store,lane]],1.18)
-    for(const [j,s] of walk.entries())stairs(b,s,j?1:0)
+    const east=threshold(site.buildings[10],10).at
+    const walk=course([east,[-37.736,lower,40.91],[-42.31,lower,41.023],[-45.03,store,lane],[west+.59,store,lane]],1.18)
+    let corner:XYZ|undefined
+    for(const [j,s] of walk.entries())corner=stairs(b,s,j?1:0,false,false,corner)?.last
+    // 仅接内侧直角，另一侧留给西向石廊通行。
+    if(corner&&downhill)b.tube(corner,downhill.first,.031,0x423b33,.03,5)
   }
 }
 
@@ -254,7 +264,8 @@ export function doorsteps(scene:Scene) {
   const gaps:XYZ[]=[]
   const batches=new Map<number,Stonework>()
   for(const [index,p] of site.buildings.entries()){
-    if((index<4||index>=11)&&!hasEntrance(p,index))continue
+    // 9、10 号共用石廊，合建扶手转角。
+    if(index===10||((index<4||index>=11)&&!hasEntrance(p,index)))continue
     const d=threshold(p,index)
     const key=Math.floor(p.x/179)*128+Math.floor(p.z/179)
     let b=batches.get(key)
