@@ -1,12 +1,13 @@
 import { MathUtils, Vector3, type SkinnedMesh } from 'three'
 import { part, type Models } from '../assets.ts'
 import { terrainHeight } from '../terrain.ts'
+import type { WalkingSurface } from '../visitor/surface.ts'
 
 type Actor=ReturnType<Models['actor']>
 
 // 独立采样两段原始动作，只有起步和收步的半秒需要第二次采样。
 // 暂存混合前的值，避免定格时 Three 省略相同轨道的写入而叠加上次修正。
-export function localGait({body,animate}:Actor,mesh:SkinnedMesh,loaded:boolean) {
+export function localGait({body,animate}:Actor,mesh:SkinnedMesh,loaded:boolean,support:WalkingSurface['support']) {
   const head=part(body,'Head'),base=head.quaternion.clone()
   const joints=mesh.skeleton.bones.map(bone=>({
     bone,from:bone.quaternion.clone(),start:bone.position.clone(),
@@ -48,7 +49,10 @@ export function localGait({body,animate}:Actor,mesh:SkinnedMesh,loaded:boolean) 
     let low=Infinity
     for(const i of sole){
       mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld)
-      low=Math.min(low,point.y-terrainHeight(point.x,point.z)-lift)
+      // 同一只鞋下可能同时有铺石、路缘和排水沟，取实际接触最高处。
+      const level=support(point.x,point.z,point.y)
+      const bed=Number.isFinite(level)?level:terrainHeight(point.x,point.z)+lift
+      low=Math.min(low,point.y-bed)
     }
     // 鱼行街弯道的横坡在脚尖处可高出角色原点约 14 厘米。
     return MathUtils.clamp(-low,-.12,.15)

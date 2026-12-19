@@ -158,7 +158,7 @@ type Reply={index:number,elapsed:number}
 
 /** Unregistered extras only. Random access, pausing and reverse playback
  * reproduce the same exact stride, carrying pose and gaze at every time. */
-export function townsfolk(scene:Scene,assets:Models,floor?:WalkingSurface['floor']) {
+export function townsfolk(scene:Scene,assets:Models,{floor,support}:Pick<WalkingSurface,'floor'|'support'>) {
   let closest:Local|undefined, rangeToGuest=0
   const patch=new PlaneGeometry(.94,.76).rotateX(-Math.PI*.5)
   const shade=new ShaderMaterial({
@@ -183,7 +183,7 @@ export function townsfolk(scene:Scene,assets:Models,floor?:WalkingSurface['floor
       load==='apples'?(en?['Apple grower','Fresh off the west slope. Mind the top layer, they bruise easily.']:['果农','西坡刚摘的苹果。上面这层可碰不得。']):
       load==='pack'?(en?['Courier','I’ve got to get this bundle there before the shop opens.']:['送货人','小店开门前，得先把这捆货送到。']):talk[lane]
     const local:Local={index,name:neighbours[index],trade,words,position:body.position}
-    const {pose,plant}=localGait(actor,mesh,!!load)
+    const {pose,plant}=localGait(actor,mesh,!!load,support)
     // 跟随广场石板和普通街道路面的铺装厚度，鞋底横跨石板间的窄缝。
     const lift=lane==='square'?.044:.049
     const inward=lane==='promenade'||lane==='western'?1:-1
@@ -220,7 +220,6 @@ export function townsfolk(scene:Scene,assets:Models,floor?:WalkingSurface['floor
             if(!passing)passing=Math.abs(side)<.025?inward:-Math.sign(side)
             const delta=(sign:number)=>sign*MathUtils.clamp(space+side*sign,0,1.1)*weight
             const clear=(move:number)=>{
-              if(!floor)return true
               const a=x+move*sn,b=z+move*cs,base=terrainHeight(a,b)+lift
               return Math.abs(floor(a,b,base)-base)<.115
             }
@@ -258,7 +257,8 @@ export function townsfolk(scene:Scene,assets:Models,floor?:WalkingSurface['floor
         const sx=(terrainHeight(x+.22,z)-terrainHeight(x-.22,z))/.44
         const sz=(terrainHeight(x,z+.22)-terrainHeight(x,z-.22))/.44
         shadow.position.copy(body.position)
-        shadow.position.y+=.006
+        const stone=support(x,z,body.position.y)
+        shadow.position.y=(Number.isFinite(stone)?stone:body.position.y)+.006
         shadow.rotation.set(-Math.atan(sz),0,Math.atan(sx))
         shadow.visible=true
         body.position.y+=plant(lift)*(1-MathUtils.smoothstep(range,28**2,40**2))

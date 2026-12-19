@@ -198,7 +198,7 @@ for (const id of ['medic','skipper']){
       sample()
   }
 }
-const town=new Scene(),update=townsfolk(town,assets,floor),eye=new Vector3(-228,12,103)
+const town=new Scene(),update=townsfolk(town,assets,{floor,support}),eye=new Vector3(-228,12,103)
 const byName=new Map()
 for (const time of [0,.22,.43,.77,1.18,2.5,5.37,9.2,11.63,16.7,23.12,27,31.36,35.43,40.7,44]){
   for (const [x,z] of [[-230,103],[-300,-78],[-657,155]]) {
@@ -217,6 +217,38 @@ assert.ok(byName.has('Town · fishRow / 8'))
 for (const {name,n,min,max} of stats)assert.ok(n>0&&max<2&&min>-4,name+' 双手承托异常')
 assert.equal(stats.length,18)
 console.log(byName.size,'位镇民和两名剧情人物双手与货物接触检查通过。')
+
+// 镜头进入 28 米内才完全启用鞋底修正。先在各区定位，再跟到每人身旁。
+// 岸街、城墙下各有两位行人会踩过高出石板的路缘。
+const walkers=town.children.filter(o=>o.name.startsWith('Town · '))
+assert.equal(walkers.length,31)
+const feet=walkers.map(body=>{
+  const mesh=body.getObjectByProperty('isSkinnedMesh',true)
+  return {body,mesh,shoe:bottom(mesh)}
+})
+let landings=0,footGap=0
+for(const time of [0,5.1,11.4,23.4,33.5,44]){
+  const views=new Map()
+  for(const [x,z] of [[-220,96],[-332,99],[-198,-74],[-318,-86],[-665,143]]){
+    update(time,eye.set(x,12,z))
+    for(const body of walkers)if(body.visible)views.set(body,body.position.clone())
+  }
+  assert.equal(views.size,walkers.length)
+  for(const {body,mesh,shoe} of feet){
+    update(time,eye.copy(views.get(body)))
+    assert.ok(body.visible)
+    body.updateMatrixWorld(true)
+    let gap=Infinity
+    for(const k of shoe){
+      mesh.getVertexPosition(k,world).applyMatrix4(mesh.matrixWorld)
+      gap=Math.min(gap,world.y-support(world.x,world.z,world.y))
+    }
+    assert.ok(Math.abs(gap)<.002,body.name+' 鞋底偏离路面 '+gap+' 米，时刻 '+time)
+    footGap=Math.max(footGap,Math.abs(gap))
+    landings++
+  }
+}
+console.log(walkers.length,'位镇民，',landings,'组近景落脚，鞋底最大偏差',(footGap*1000).toFixed(3),'毫米。')
 
 // 片尾的两对镇民曾经在岸街重叠。回放和倒放都要留出肩宽与货物的位置。
 const groups=['auctions / 1','auctions / 2','promenade / 4','promenade / 5']
