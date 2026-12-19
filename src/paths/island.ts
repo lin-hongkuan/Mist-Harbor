@@ -3,9 +3,11 @@ import type { XYZ, XZ } from '../atlas.ts'
 import { site } from '../site.ts'
 import { terrainHeight } from '../terrain.ts'
 import { Batch, shade } from '../paint.ts'
-import { course, move, paved, ribbon, type Strip } from './course.ts'
+import { course, move, slab, type Strip } from './course.ts'
+import { culvert, overCulvert } from './culvert.ts'
 import { type Paving } from './surface.ts'
 import { shoulders, shorePaths, sharedBlock } from './setts.ts'
+import { roadBed, type RoadBed } from './junctions.ts'
 
 type Road = (typeof site.roads)[number]
 const height = (x:number,z:number) => terrainHeight(x,z)
@@ -23,31 +25,70 @@ function pavingColor(r:Road) {
   return 0x917850
 }
 
-function thoroughfare(cover:Paving,r:Road,index:number) {
+// 多条路在同一端点结束时，平切口外侧会留下一块三角形土缝。
+// 沿相邻路肩端点作倒角，只补所有来路都没有覆盖的外角。
+function corners(bed:RoadBed) {
+  const ends=new Map<string,{at:XZ,dx:number,dz:number,w:number}[]>()
+  for(const r of site.roads){
+    const n=r.points.length-1
+    for(const [i,j] of [[0,1],[n,n-1]]){
+      const at=r.points[i],key=at.join(',')
+      const dx=r.points[j][0]-at[0],dz=r.points[j][1]-at[1]
+      const length=Math.hypot(dx,dz)
+      const block=ends.get(key)??[]
+      block.push({at,dx:dx/length,dz:dz/length,w:r.width*.5})
+      ends.set(key,block)
+    }
+  }
+  for(const block of ends.values()){
+    if(block.length<2)continue
+    const {at}=block[0], [x,z]=at
+    const rays=block.flatMap(({dx,dz,w})=>[-w,w].map(s=>({u:-dz*s,v:dx*s})))
+      .sort((a,b)=>Math.atan2(b.v,b.u)-Math.atan2(a.v,a.u))
+    for(const [i,a] of rays.entries()){
+      const b=rays[(i+1)%rays.length]
+      if(block.some(({dx,dz})=>(a.u+b.u)*dx+(a.v+b.v)*dz>=-1e-7))continue
+      bed.add([at,[x+a.u,z+a.v],[x+b.u,z+b.v]],()=>0x897866,(u,v)=>[u-x,v-z,9])
+    }
+  }
+}
+
+function thoroughfare(bed:RoadBed,r:Road) {
   const line=r.points.map(([x,z]):XYZ=>[x,0,z])
   const strips=course(line,r.width)
   const c=pavingColor(r)
-  const level=r.kind==='main'?.055:r.kind==='street'?.047:r.kind==='lane'?.04:.033
   const stone=r.kind==='main'||r.id>='R038'&&r.id<='R068'
+  let distance=0
   for(const [i,s] of strips.entries()) {
+    const start=distance
+    distance+=s.run
     if(sharedBlock(r.id,i))continue
     const {point:p,half:w}=s
     const [x0,,z0]=p(0), [x1,,z1]=p(1)
     const ux=(x1-x0)/s.run, uz=(z1-z0)/s.run
+    if(r.id==='R036'&&i===0){
+      // 桥南原路心落在桥柱脚后。以第一个完整路截面为起点，
+      // 将石坪铺到台阶下口和 R038 的街角，交叠部分由路床统一裁切。
+      bed.add([plane(p(1,-w)),[-69.5,23.75],[-66.77,26.23],[-65.78,25.16],
+        [-65.78,19.97],plane(p(1,w))],()=>c,(x,z)=>[z-20.2,x+67.54,9])
+      continue
+    }
     // The east and west branches become a pedestrian forecourt where
     // the clock hall steps descend to the north edge of the square.
-    const court=r.id==='R039'&&x0>-225&&x1<-259
+    const court=(r.id==='R039'&&x0>-225&&x1<-259) ||
+      (r.id==='R037' && i===0)
     const cottages=r.id==='R069' && i>=2 && i<7
     const tone=(x:number,z:number)=>{
-      if(court)return 0xa39581
+      if(court&&r.id==='R039')return 0xa39581
       const a=x-x0,b=z-z0, cross=Math.abs(b*ux-a*uz)
-      const tread=Math.min(1,cross/w), station=a*ux+b*uz
+      const tread=Math.min(1,cross/w), station=start+a*ux+b*uz
       const facet=.039*Math.sin(station*1.44+tread*.88)+.023*Math.sin(z*2.28-x*.69)
       const rut=.053*Math.cos((tread+.056*Math.sin(x*.12))*6.41)
       return shade(c,1.032-.141*tread+facet+rut)
     }
-    cover.cover([plane(p(0,-w)),plane(p(0,w)),plane(p(1,w)),plane(p(1,-w))],
-      level+(index%8)*.00073,tone,stone||cottages?(x,z)=>[(x-x0)*ux+(z-z0)*uz,(z-z0)*ux-(x-x0)*uz,court?9:cottages?-w:w]:undefined)
+    const entry=r.id==='R084'&&i===0 ? (23.8-z0)/(z1-z0) : 0
+    bed.add([plane(p(entry,-w)),plane(p(entry,w)),plane(p(1,w)),plane(p(1,-w))],
+      tone,stone||cottages?(x,z)=>[start+(x-x0)*ux+(z-z0)*uz,(z-z0)*ux-(x-x0)*uz,court?9:cottages?-w:w]:undefined)
   }
 }
 
@@ -64,8 +105,10 @@ function steps(b:Batch,{point:p,half:w,rise}:Strip) {
     const left=edge?a:e,right=edge?c:d
     const h=-Math.abs(2*offset)
     b.face([left,move(left,h),move(right,h),right],0x514638)
-    b.face([a,e,move(e,-.38),move(a,-.38)],0x584c3e)
-    b.face([c,d,move(d,-.38),move(c,-.38)],0x5d4f43)
+    for(const [l,r] of [[a,e],[c,d]]){
+      const toe=([x,y,z]:XYZ):XYZ=>[x,Math.min(y-.27,height(x,z)-.12),z]
+      b.face([l,r,toe(r),toe(l)],0x584c3e)
+    }
   }
 }
 
@@ -75,6 +118,7 @@ function flights(b:Batch,r:Road) {
   if(r.kind==='main')return
   const width=Math.min(2.43,r.width*.82)
   for(let i=1;i<r.points.length;i++) {
+    if(sharedBlock(r.id,i-1)||(r.id==='R084'&&i===1))continue
     const a=r.points[i-1], c=r.points[i]
     const len=Math.hypot(a[0]-c[0],a[1]-c[1])
     if(len<4)continue
@@ -88,56 +132,30 @@ function flights(b:Batch,r:Road) {
     for(let j=1;j<=n;j++) {
       const end=at(j)
       const slope=Math.abs(end[1]-start[1])/dt
-      if(slope>.34 && slope<.72) steps(b,course([start,end],width)[0])
+      if(slope>.34 && slope<.72 && !overCulvert(r,i,(j-1)*dt,j*dt))
+        steps(b,course([start,end],width)[0])
       start=end
     }
   }
 }
 
-function crossing(a:XZ,b:XZ,c:XZ,d:XZ) {
-  const ax=b[0]-a[0], az=b[1]-a[1], bx=d[0]-c[0], bz=d[1]-c[1]
-  const det=ax*bz-az*bx
-  if(Math.abs(det)<1e-6)return
-  const x=c[0]-a[0], z=c[1]-a[1]
-  const u=(x*bz-z*bx)/det,v=(x*az-z*ax)/det
-  if(u<0||u>1||v<0||v>1)return
-  const angle=Math.atan2(az,ax), sin=Math.abs(Math.sin(angle-Math.atan2(bz,bx)))
-  return {x:a[0]+ax*u,z:a[1]+az*u,angle,sin}
-}
-
-/** The arch is set diagonally where the brook cuts across a road.
- * The voussoirs are cut in elevation. No column sits in the stream. */
-function culvert(b:Batch,r:Road,i:number) {
-  for(const stream of site.streams)for(let j=1;j<stream.length;j++) {
-    const hit=crossing(r.points[i-1],r.points[i],stream[j-1],stream[j])
-    if(!hit)continue
-    const {x,z,angle,sin}=hit
-    const half=Math.min(4.1,1.33/Math.max(.32,sin)), run=half+1.65
-    const u=Math.cos(angle),v=Math.sin(angle), w=r.width*.502
-    const a=height(x-u*run,z-v*run)+.062, c=height(x+u*run,z+v*run)+.062
-    const centre=Math.max(height(x,z)+.703, (a+c)*.5+.266)
-    b.at(x,centre,z,-angle,()=>{
-      const points:XYZ[]=[[-run,a-centre,0],[-half,.013,0],[half,.013,0],[run,c-centre,0]]
-      const parts=course(points,2*w)
-      for(const [k,s] of parts.entries()){
-        ribbon(b,s,0,k===1?.228:.902,0x776a55)
-        for(const sign of [-1,1]){
-          const edge=w*sign*.947
-          b.beam(s.point(0,edge,.182),s.point(1,edge,.182),.373,0x625749)
-          b.beam(s.point(0,edge,.392),s.point(1,edge,.392),.129,0x98846c)
-        }
-      }
-      for(const sign of [-1,1]){
-        b.box((half+.468)*sign,-.88,0,.928,1.414,w*2,0x524a40)
-        for(let k=0;k<11;k++){
-          const arc=(t:number,rise:number):XYZ=>[Math.cos(t*Math.PI/11)*half,
-            -1.064+rise*Math.sin(t*Math.PI/11),sign*w]
-          b.face([arc(k,.596),arc(k+.969,.596),arc(k+.969,.838),arc(k,.838)],shade(0x96846c,.873+.181*b.rng()))
-          b.face([arc(k,.838),arc(k+1,.838),[arc(k+1,.838)[0],-.149,sign*w],[arc(k,.838)[0],-.149,sign*w]],0x5d5449)
-        }
-      }
-    })
+// 桥台和栈道有独立的设计标高。用完整的平台接住横向来路，
+// 再以纵向梯段回到地形网格，以免石阶侧向切入已有的桥面。
+function approaches(b:Batch) {
+  const landing=(points:XZ[],level:number)=>{
+    const top=points.map(([x,z]):XYZ=>[x,level,z])
+    const drop=Math.max(...top.map(([x,y,z])=>y-height(x,z)+.15))
+    slab(b,top,0x877863,0x635443,drop)
   }
+  landing([[-68.25,17.31],[-68.25,17.73],[-66.83,17.73],[-66.83,17.31]],4.394)
+  steps(b,course([[-67.54,4.394,17.73],[-67.54,height(-67.54,20.2)+.073,20.2]],1.42)[0])
+
+  // R084 在 c15 的陆侧斜接，平台与栈道共边。坡顶紧贴步道，
+  // 栈道下方不再铺设另一条重复的地面土路。
+  const top:XYZ=[44.94,8.188,21.09], end:XYZ=[45.47,height(45.47,23.9)+.12,23.9]
+  const slope=course([top,end],1.52)[0]
+  landing([plane(slope.point(0,.76)),plane(slope.point(0,-.76)),[44.93,20.604],[43.75,19.165]],top[1])
+  steps(b,slope)
 }
 
 function plaza(cover:Paving,b:Batch) {
@@ -173,22 +191,22 @@ function plaza(cover:Paving,b:Batch) {
 /** All planned town streets, field tracks and works approaches. */
 export function islandRoutes(scene:Scene,cover:Paving,gaps:XYZ[]) {
   const b=new Batch(4101)
-  shorePaths(cover,gaps)
+  const bed=roadBed(cover)
+  corners(bed)
+  shorePaths(bed,gaps)
+  gaps.push([-68.2,2.4,22.99])
   const order={main:3,street:2,lane:1,walk:0} as Record<string,number>
   const routes=[...site.roads].sort((a,b)=>order[a.kind]-order[b.kind])
   const blocks=new Map<number,Batch>()
-  for(const [i,r] of routes.entries()){
-    thoroughfare(cover,r,i)
+  for(const r of routes){
+    thoroughfare(bed,r)
     if(r.id>='R036'&&r.id<='R068')shoulders(blocks,r,gaps)
     flights(b,r)
     for(let j=1;j<r.points.length;j++)culvert(b,r,j)
   }
+  bed.lay()
   plaza(cover,b)
-  const first=site.roads.find(r=>r.id==='R036')?.points[0]
-  if(first) {
-    const [x,z]=first
-    paved(b,[[x,height(x,z)+.052,z],[-68.15,4.4,17.25],[-67.2,4.4,16.43]],1.391,0x695e53)
-  }
+  approaches(b)
   scene.add(b.mesh('Outer paths · stone flights and culverts'))
   for(const [id,block] of blocks){
     const mesh=block.mesh('Town · kerbs '+id)

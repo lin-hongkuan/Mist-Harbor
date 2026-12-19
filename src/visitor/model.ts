@@ -1,7 +1,9 @@
-import { Color, Group, SkinnedMesh, type Scene } from 'three'
+import { Bone, Color, Group, MathUtils, SkinnedMesh, type Scene } from 'three'
 import { part, type Models } from '../assets.ts'
 import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
+import { footing } from './footing.ts'
+import type { WalkingSurface } from './surface.ts'
 
 const leather=0x67402b, edge=0x412b26, brass=0xd39c54, canvas=0x596959, wool=0x973c32
 
@@ -115,7 +117,7 @@ function satchel(b:Batch) {
   b.tube([.16,1.044,-.254],[.161,1.06,-.253],.038,brass,.038,9)
 }
 
-export function createVisitor(scene:Scene,assets:Models) {
+export function createVisitor(scene:Scene,assets:Models,support:WalkingSurface['support']) {
   const body=new Group()
   body.name='Harbor visitor'
   const rig=assets.actor('father')
@@ -134,13 +136,44 @@ export function createVisitor(scene:Scene,assets:Models) {
   attach('Head',cap)
   attach('Chest',satchel)
   body.scale.setScalar(.96)
+  const plant=footing(body,rig.body,support)
   body.visible=false
   scene.add(body)
-  function pose(gait:'Idle'|'Walk'|'Run',phase:number) {
+  // 独立保存采样姿势和切换时的起点。混合器会跳过重复关键帧，不能让
+  // 上一帧的坡地修正或转身姿势累加到下一帧的骨架上。
+  const bones:Bone[]=[]
+  rig.body.traverse(o=>{if(o instanceof Bone)bones.push(o)})
+  const joints=bones.map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),
+    start:b.position.clone(),rotation:b.quaternion.clone(),rawP:b.position.clone(),rawQ:b.quaternion.clone()}))
+  let last='',elapsed=0
+  function pose(gait:'Idle'|'Walk'|'Run',phase:number,dt:number,reset:boolean) {
+    const change=last!==gait
+    if(change||reset)elapsed=reset?.16:0
+    for(const {b,p,q,start,rotation,rawP,rawQ} of joints){
+      if(change&&!reset){
+        start.copy(p)
+        rotation.copy(q)
+      }
+      b.position.copy(rawP)
+      b.quaternion.copy(rawQ)
+    }
     // The passenger's idle bends over a child. Use the rig's upright,
     // unoccupied stance so the visitor can look out across the harbour.
     rig.animate(gait==='Idle'?'Idle_skipper':gait,phase)
-    body.updateMatrixWorld(true)
+    elapsed+=dt
+    const weight=MathUtils.smoothstep(elapsed,0,gait==='Idle'?.16:.12)
+    for(const {b,p,q,start,rotation,rawP,rawQ} of joints){
+      rawP.copy(b.position)
+      rawQ.copy(b.quaternion)
+      if(weight<1){
+        b.position.lerp(start,1-weight)
+        b.quaternion.slerp(rotation,1-weight)
+      }
+      p.copy(b.position)
+      q.copy(b.quaternion)
+    }
+    last=gait
+    plant(dt,reset)
   }
   return {body,pose}
 }

@@ -24,7 +24,7 @@ const {clamp,damp}=MathUtils
 const up=new Vector3(0,1,0)
 export function createWalk(scene:Scene,assets:Models) {
   const surface=walkingSurface(scene)
-  const {body,pose}=createVisitor(scene,assets)
+  const {body,pose}=createVisitor(scene,assets,surface.support)
   const shadow=new Mesh(new PlaneGeometry(1.12,.86).rotateX(-Math.PI/2),new ShaderMaterial({
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
     vertexShader:'varying vec2 st;void main(){st=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -36,7 +36,7 @@ export function createWalk(scene:Scene,assets:Models) {
   const orbit=new Spherical(4.65,1.35,0)
   const at=body.position, target=new Vector3(), eye=new Vector3(), next=new Vector3()
   let ready=false, phase=0, stride=0, length=orbit.radius
-  let blocked=false
+  let blocked=false,reset=true
   const stick={x:0,y:0}
 
   function place(x:number,z:number,y?:number) {
@@ -52,6 +52,8 @@ export function createWalk(scene:Scene,assets:Models) {
       target.y+=1.28
       ready=true
       blocked=false
+      reset=true
+      stride=phase=0
       body.rotation.y=orbit.theta+Math.PI
       return true
     }
@@ -100,19 +102,23 @@ export function createWalk(scene:Scene,assets:Models) {
     }
     const moved=Math.hypot(at.x-x0,at.z-z0)
     blocked=distance>.001&&moved<distance*.1
+    phase+=dt
     if(moved>.00005) {
       const yaw=Math.atan2(at.x-x0,at.z-z0)
       const angle=yaw-body.rotation.y
-      body.rotation.y+=Math.atan2(Math.sin(angle),Math.cos(angle))*(1-Math.exp(-19*dt))
-      stride+=moved/(sprint?2.3808:1.3632)
-      pose(sprint?'Run':'Walk',stride*(sprint?.7:1))
+      const delta=Math.atan2(Math.sin(angle),Math.cos(angle))
+      body.rotation.y+=clamp(delta*(1-Math.exp(-19*dt)),-14*dt,14*dt)
+      // 步幅是按缩放后的鞋底后移距离测出的。贴墙侧滑时按实际移速选步态。
+      const running=sprint&&moved>2.7*dt
+      stride=(stride+moved/(running?2.3808:1.3632))%1
+      pose(running?'Run':'Walk',stride*(running?.7:1),dt,reset)
     } else {
-      phase+=dt
-      pose('Idle',phase)
+      pose('Idle',phase,dt,reset)
     }
+    reset=false
     target.set(at.x,damp(target.y,at.y+1.28,16,dt),at.z)
-    const sx=terrainHeight(at.x+.22,at.z)-terrainHeight(at.x-.22,at.z)
-    const sz=terrainHeight(at.x,at.z+.22)-terrainHeight(at.x,at.z-.22)
+    const sx=surface.support(at.x+.22,at.z,at.y)-surface.support(at.x-.22,at.z,at.y)
+    const sz=surface.support(at.x,at.z+.22,at.y)-surface.support(at.x,at.z-.22,at.y)
     const normal=Math.abs(sx)+Math.abs(sz)<.42 ? next.set(-sx,.44,-sz).normalize():next.set(0,1,0)
     shadow.quaternion.setFromUnitVectors(up,normal.applyAxisAngle(up,-body.rotation.y))
     next.setFromSpherical(orbit).add(target)

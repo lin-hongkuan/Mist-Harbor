@@ -12,24 +12,29 @@ const move = ([x,y,z]:XYZ,u:number,v:number,w:number):XYZ => [x+u,y+v,z+w]
  * The small forks in the lee are longer than those on the salt-burned face. */
 export type Detail = 0|1|2
 export type Habit = 'fir'|'cedar'|'pine'|'birch'
+type Surface = (x:number,z:number)=>number
 
-function stem(b:Batch,base:XYZ,h:number,lean:number,bend:number,level:Detail,wood:number) {
+// 根尖和逐株贴地检测共用同一组局部坐标。山坡朝下的一侧要扎得更深。
+export const roots:XYZ[]=Array.from({length:5},(_,i)=>[.054*Math.cos(2.4*i),-.061,.054*Math.sin(2.4*i)])
+
+function stem(b:Batch,base:XYZ,h:number,lean:number,bend:number,level:Detail,wood:number,surface?:Surface) {
   const trunk=(f:number):XYZ=>move(base,h*(lean*f*f+bend*Math.sin(5*f)),h*f,h*(.041*f+.028*Math.sin(7*f)))
   const radius=(t:number)=>h*(.024-.021*t)
   if(!level) {
-    const foot=trunk(-.05), neck=trunk(.7)
+    const foot=move(base,0,-.06*h,0), neck=trunk(.63)
     for(const [u,v] of [[.021*h,0],[0,.021*h]])
       b.face([move(foot,u,0,v),move(foot,-u,0,-v),neck],wood)
   } else {
     let t=-.08
-    for(const end of level===2 ? [.16,.36,.51,.67,.83,.956]:[.36,.63,.93]) {
-      b.tube(trunk(t),trunk(end),radius(t),wood,radius(end),level===2?6:3)
+    for(const end of level===2 ? [0,.16,.36,.51,.67,.83,.956]:[0,.29,.63,.93]) {
+      b.tube(t<0?move(base,0,t*h,0):trunk(t),trunk(end),radius(t),wood,radius(end),level===2?6:3)
       t=end
     }
     if(level===2) {
-      for(let i=0;i<5;i++){
+      for(const [i,[dx,dy,dz]] of roots.entries()){
         const a=2.4*i, u=Math.cos(a)*h,v=Math.sin(a)*h
-        const toe=move(base,.067*u,-.034*h,.067*v)
+        const toe=move(base,dx*h,dy*h,dz*h)
+        if(surface)toe[1]=Math.min(toe[1],surface(toe[0],toe[2])-.015*h)
         const elbow=move(base,.026*u,(.018+.004*i)*h,.026*v)
         b.tube(trunk(.088),elbow,.012*h,wood,.009*h,4)
         b.tube(elbow,toe,.009*h,wood,.004*h,4)
@@ -57,7 +62,7 @@ function spray(b:Batch,start:XYZ,a:number,r:number,drop:number,width:number,tone
     const corner=pt(.63,-width,.22),lip=pt(.63,width,.15)
     b.face([start,corner,tip],[tone,tone,shadeSide])
     b.face([start,lip,tip],[tone,tone,shadeSide])
-    if(u>.06)b.face([corner,lip,pt(.59,0,1.18)],shadeSide)
+    if(u>.06)b.face([corner,lip,tip],shadeSide)
     return
   }
   const shell=b.cursor
@@ -73,7 +78,8 @@ function spray(b:Batch,start:XYZ,a:number,r:number,drop:number,width:number,tone
     b.face([nose,cuff,tip],[tone,tone,shadeSide])
     if(level!==2){
       b.face([elbow,cuff,toe],[tone,tone,shadeSide])
-      b.face([under,elbow,toe],shadeSide)
+      b.face([under,elbow,toe,tip],shadeSide)
+      b.face([toe,cuff,tip],[shadeSide,tone,shadeSide])
       continue
     }
     const split=pt(.693,w*.916,.59+.127*Math.cos(a*2.6+s))
@@ -84,8 +90,9 @@ function spray(b:Batch,start:XYZ,a:number,r:number,drop:number,width:number,tone
     b.face([under,elbow,heel],shadeSide)
     b.face([split,cuff,toe],[shadeSide,tone,shadeSide])
     b.face([toe,cuff,fringe],[shadeSide,tone,shadeSide])
-    b.face([toe,fringe,under],shadeSide)
-    b.face([tip,cuff,under],shadeSide)
+    b.face([heel,split,toe,under],shadeSide)
+    b.face([toe,fringe,tip,under],shadeSide)
+    b.face([tip,cuff,fringe],shadeSide)
     // Drooping tufts overhang the low arm; the downward cut depends on
     // the branch angle rather than repeating a sawtooth at every level.
     for(let i=0;i<2;i++){
@@ -102,17 +109,17 @@ function spray(b:Batch,start:XYZ,a:number,r:number,drop:number,width:number,tone
       b.face([right,lip,end],shadeSide)
     }
   }
-  b.softenCrown(shell,pt(.5,0,.31),.49)
+  b.softenCrown(shell,pt(.5,0,.31),.64)
   if(level===2)b.tube(pt(0,0,.31),pt(.707,0,.33),.029*r,bark,.009*r,3)
 }
 
-function conifer(b:Batch,p:XYZ,h:number,habit:Habit,level:Detail) {
+function conifer(b:Batch,p:XYZ,h:number,habit:Habit,level:Detail,surface?:Surface,spread=1) {
   const flag=habit==='pine', slim=habit==='cedar'
   const tone=choose(b,firs),phase=tau*b.rng()
   const lean=(flag?.245:slim?.018:.047)+b.rng()*.102
-  const width=h*(flag?.326:slim?.168:.246)*(.91+.238*b.rng())
+  const width=h*spread*(flag?.326:slim?.168:.246)*(.91+.238*b.rng())
   const bend=(flag?-.093:-.061)*b.rng()
-  const trunk=stem(b,p,h,lean,bend,level,bark)
+  const trunk=stem(b,p,h,lean,bend,level,bark,surface)
   // Leave gaps where a windward branch has snapped. Make the same
   // decision at every resolution, independent of the bark geometry.
   const growth=(i:number)=>.5+.5*Math.sin(i*97.73+phase*8.1)
@@ -151,15 +158,15 @@ function conifer(b:Batch,p:XYZ,h:number,habit:Habit,level:Detail) {
     spray(b,tip,a,h*(.064+.011*j),.086*h,.51,shade(tone,1.06),0)
   }
 }
-export function pine(b:Batch,p:XYZ,h:number,near:boolean) {
-  conifer(b,p,h,'fir',near?2:0)
+export function pine(b:Batch,p:XYZ,h:number,near:boolean,surface?:Surface,spread=1) {
+  conifer(b,p,h,'fir',near?2:0,surface,spread)
 }
 
 // Attach scalloped crowns to a broad, wind-sheared shoulder, with dark
 // returns below the skirt. The sides are staggered to break radial ridges.
-function leaves(b:Batch,base:XYZ,r:number,h:number,tone:number,level:Detail) {
+function leaves(b:Batch,base:XYZ,r:number,h:number,tone:number,level:Detail,phase=tau*b.rng()) {
   const start=b.cursor
-  const phase=tau*b.rng(), top=move(base,.167*r,h*.928,.109*r)
+  const top=move(base,.167*r,h*.928,.109*r)
   const n=level===2?8:level===1?6:5
   const rim:XYZ[]=[], ledge:XYZ[]=[]
   const shadow=shade(tone,.641)
@@ -192,7 +199,7 @@ function leaves(b:Batch,base:XYZ,r:number,h:number,tone:number,level:Detail) {
       b.face([l,m,toe],shadow)
     }
   }
-  if(level)b.softenCrown(start,move(base,.04*r,h*.41,0),.69)
+  b.softenCrown(start,move(base,.04*r,h*.41,0),.76)
 }
 function groveTree(b:Batch,p:XYZ,h:number,level:Detail) {
   const tone=choose(b,copses),phase=tau*b.rng(), wood=0x625044
@@ -207,10 +214,11 @@ function groveTree(b:Batch,p:XYZ,h:number,level:Detail) {
       b.tube(twig,node,h*.008,wood,.004*h,3)
       b.tube(twig,move(twig,-.081*v,h*.149,.081*u),.005*h,wood,0,3)
     }
-    leaves(b,level?twig:move(twig,0,-.062*h,0),.221*h,h*(level?.327:.4),shade(tone,.8+i*.044),level)
-    if(level===2) leaves(b,node,.156*h,.254*h,tone,1)
+    // 枝位只由树种和枝序决定，避免远近切换时随树皮细分数变化。
+    leaves(b,twig,.221*h,.327*h,shade(tone,.8+i*.044),level,angle)
+    if(level===2) leaves(b,node,.156*h,.254*h,tone,1,angle+1.3)
   }
-  leaves(b,trunk(.535),h*.27,.457*h,tone,level)
+  leaves(b,trunk(.535),h*.27,.457*h,tone,level,phase+.83)
 }
 
 export function birch(b:Batch,p:XYZ,h:number,near:boolean) {
@@ -222,21 +230,25 @@ export function specimen(b:Batch,kind:Habit,level:Detail) {
   else conifer(b,[0,0,0],1,kind,level)
 }
 
-export function gorse(b: Batch,foot: XYZ,h: number) {
+export function gorse(b: Batch,foot: XYZ,h: number,surface?:Surface) {
   const tone=choose(b,scrub), t=tau*b.rng()
+  const datum=surface?.(foot[0],foot[2])??foot[1]
   leaves(b,foot,h*.71,h*.97,tone,1)
   for(let i=0;i<3;i++){
     const a=t+2.4*i
-    const offset=move(foot,h*.44*Math.cos(a),.065*h,h*.44*Math.sin(a))
-    leaves(b,offset,h*.51,h*(.51+.29*b.rng()),shade(tone,.86+.23*b.rng()),0)
+    const offset=move(foot,h*.44*Math.cos(a),-.036*h,h*.44*Math.sin(a))
+    if(surface)offset[1]+=surface(offset[0],offset[2])-datum
+    leaves(b,offset,h*.51,h*(.61+.29*b.rng()),shade(tone,.86+.23*b.rng()),0)
   }
 }
 
-export function reeds(b: Batch,[x,y,z]: XYZ,h: number) {
+export function reeds(b: Batch,[x,y,z]: XYZ,h: number,surface?:Surface) {
   const dye=choose(b,[0x908054,0x887044,0x967c46,0x625431,0x595336])
+  const datum=surface?.(x,z)??y
   for (let i=0;i<8;i++) {
     const a=i*2.39,u=h*Math.cos(a),v=h*Math.sin(a)
     const foot:XYZ=[x+.25*u,y-.21*h,z+.25*v],tip=h*(.42+.59*b.rng())
+    if(surface)foot[1]+=surface(foot[0],foot[2])-datum
     const joint=move(foot,.17*u+.15*h,tip*.78,.19*v+.07*h)
     const broad=move(joint,.064*v,0,-.064*u)
     b.face([foot,joint,broad],[0x403826,dye,dye])

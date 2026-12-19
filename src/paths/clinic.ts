@@ -1,11 +1,13 @@
 import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
+import { terrainHeight } from '../terrain.ts'
+import { footpaths } from '../walk.ts'
 import { along, move, slab } from './course.ts'
 
 const y = 3.6
 const shale = 0x514b43, stone = 0x817261, iron = 0x424444, wet = 0x453930
 
-function seaWall(b: Batch, a: XYZ, c: XYZ, depth: number) {
+function seaWall(b: Batch, a: XYZ, c: XYZ, depth: number, sharedStart=false) {
   const n = Math.ceil(Math.hypot(a[0]-c[0],a[2]-c[2])/1.02)
   for (let i=0; i<n; i++) {
     const p = along(a,c,i/n), q = along(a,c,(i+.99)/n)
@@ -16,12 +18,47 @@ function seaWall(b: Batch, a: XYZ, c: XYZ, depth: number) {
   const count = Math.max(1,Math.round(n/2.3))
   for (let j=0; j<=count; j++) {
     const post=along(a,c,j/count)
-    b.tube(post,move(post,.96),.04,iron,.03,5)
+    if(j || !sharedStart) b.tube(post,move(post,.96),.04,iron,.03,5)
     if (j===count) continue
     const next=along(a,c,(j+1)/count)
     b.tube(move(post,.934),move(next,.934),.032,0x4b4640,.032,6)
     b.tube(move(post,.612),move(next,.612),.016,iron,.016,5)
   }
+}
+
+/** 院角与山坡之间按实测标高砌护脚。压顶收进铺面之下，
+ * 栈道末阶从护脚上越过，不在通行面增加横向门槛。 */
+function foundation(b:Batch, a:XYZ, c:XYZ) {
+  const n=Math.ceil(Math.hypot(c[0]-a[0],c[2]-a[2])/1.15)
+  for(let j=0;j<n;j++){
+    const p=along(a,c,j/n),q=along(a,c,(j+1)/n)
+    let low=y
+    for(let k=0;k<=4;k++){
+      const [x,,z]=along(p,q,k/4)
+      low=Math.min(low,terrainHeight(x,z))
+    }
+    const height=Math.max(.52,y-low+.26)
+    const dx=Math.abs(q[0]-p[0]),dz=Math.abs(q[2]-p[2])
+    b.box((p[0]+q[0])/2,y-.094-height/2,(p[2]+q[2])/2,
+      dx||.27,height,dz||.27,shade(0x625a50,.92+.12*b.rng()))
+  }
+}
+
+function rampHead(b:Batch) {
+  const [x,h,z]=footpaths.c17[2]
+  // 两边各留出引桥转轴的位置，栏杆折回到桥口，避免直通挡墙外沿。
+  for(const sign of [-1,1]){
+    const corner:XYZ=[68.62,h,sign<0?23.3:27.01]
+    const post:XYZ=[sign<0?x+.74:x-.032,h,corner[2]]
+    seaWall(b,corner,post,.214,true)
+    b.box(x-.078,h-.102,z+sign*1.58,.261,.242,.32,shale)
+    b.tube([x,h-.054,z+sign*1.31],[x,h-.054,z+sign*1.72],.067,iron,.067,8)
+  }
+  b.box(x-.076,h-.015,z,.168,.047,2.852,0x625c50)
+  // 北侧沿灯塔来路做扇形转角，外端收低接木坡，中间行走线不加高。
+  const wing:XYZ[]=[[x,h,z-1.75],[x,h,z-.26],[x+.414,h-.092,z-1.051],[x+.414,h-.025,z-1.75]]
+  slab(b,wing,[stone,stone,0x635c51,0x776c5b],iron,.117,true)
+  b.beam([x-.04,h-.275,z-1.542],[x+.343,h-.115,z-1.542],.113,iron)
 }
 
 /** Salt darkens the heels of the legs, while the upper seat catches the
@@ -105,7 +142,9 @@ export function clinic(b: Batch) {
   yard(b,66.8,26.9,68.8,32.4)
   seaWall(b,[68.62,y,21.31],[68.62,y,23.3],.234)
   seaWall(b,[68.62,y,27.01],[68.62,y,32.2],.29)
-  seaWall(b,[55.27,y,21.34],[60.75,y,21.34],.206)
+  const turn:XYZ=[54.39,y,21.34]
+  seaWall(b,[54.39,y,23.42],turn,.206)
+  seaWall(b,turn,[60.75,y,21.34],.206,true)
   seat(b,58.94,22.42,.13)
   seat(b,58.04,29.3,Math.PI+.052)
   bed(b,56.42,30.76,3.87,.957)
@@ -117,4 +156,7 @@ export function clinic(b: Batch) {
   b.face([[54.77,y+.007,32.39],[55.31,y+.007,31.72],[64.83,y+.007,31.44],[68.73,y+.007,32.39]],
     [0x5f5245,0x796b59,0x837665,0x645647])
   b.box(63.5,y-.033,32.211,2.775,.098,.362,0x8d806d)
+  foundation(b,[54.3,y,21.2],[54.3,y,32.35])
+  foundation(b,[54.3,y,21.2],[60.75,y,21.2])
+  rampHead(b)
 }

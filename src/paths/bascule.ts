@@ -52,8 +52,10 @@ function masonry(b:Batch,south:boolean) {
   // Tidal timber rub strips bolted to the stone jambs.
   for (const side of [-1,1]) {
     const x=side*spread
-    b.box(x,-.272,-.6,1.025,.506,1.165,0x63574b)
-    b.box(x,-.049,-.578,1.105,.137,1.092,0x393534)
+    // 南岸东侧横向上桥，柱脚和承压板不能跨到梯段上方。
+    const heel=south && side<0 ? .684 : 1.1825
+    b.box(x,-.272,-(heel+.0175)/2,1.025,.506,heel-.0175,0x63574b)
+    b.box(x,-.049,-(heel-.0265)/2,1.105,.137,heel-.0905,0x393534)
     const block=side*2.234
     b.box(block,base+1.275,.116,.17,3.986,.173,0x40362f)
     for (const dy of [.52,2.83]) b.box(block,base+dy,.139,.23,.072,.181,lead)
@@ -68,14 +70,15 @@ function portal(b:Batch,south:boolean) {
     const x=sign*spread
     // Built-up plate column. Taper of the web is much more legible in
     // silhouette than bolts and uniform painted lines.
-    plate(b,x,[[-.921,0],[.09,0],[.197,top],[-.313,top]],.27,girder)
-    b.beam([x+.018*sign,.08,-.896],[x+.018*sign,top,-.311],.136,lead)
+    const heel=south && sign<0 ? -.541 : -.921
+    plate(b,x,[[heel,0],[.09,0],[.197,top],[-.313,top]],.27,girder)
+    b.beam([x+.018*sign,.08,heel+.025],[x+.018*sign,top,-.311],.136,lead)
     b.beam([x-.014*sign,.08,.102],[x-.014*sign,top,.201],.125,0x494b49)
     for(const h of [.348,2.087,4.34,5.928]){
-      const z=-.919+.606*h/top
+      const z=heel+(-.313-heel)*h/top
       b.box(x,h,(z+.121)*.5,.379,.096,.201-z,0x464544)
     }
-    plate(b,x,[[-1.006,0],[.152,0],[.115,.4],[-.812,1.377]],.406,0x51413a)
+    plate(b,x,[[heel-.085,0],[.152,0],[.115,.4],[heel+.109,1.377]],.406,0x51413a)
     const run=sign*1.046
     b.beam([x,top-2.216,-.12],[run,top-.556,-.122],.162,girder)
     plate(b,x,[[.073,4.85],[.873,5.99],[.102,6.066]],.146,lead)
@@ -83,7 +86,7 @@ function portal(b:Batch,south:boolean) {
     axle(b,x,top,0,.337,.549,pitch)
     axle(b,x,axleY,0,.332,.745,0x443632)
     axle(b,x+.397*sign,axleY,0,.197,.067,lead)
-    if((sign>0)!==south){
+    if(sign>0){
       // One ladder and an inspection cage on the inland face.
       const wall=x+.22*sign
       for(const z of [-.562,-.141]) b.tube([wall,.047,z],[wall,6.219,z],.024,lead,.022,5)

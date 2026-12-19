@@ -3,8 +3,9 @@ import type { XYZ } from '../atlas.ts'
 import { site } from '../site.ts'
 import { terrainHeight } from '../terrain.ts'
 import { Batch, shade } from '../paint.ts'
-import type { Paving } from './surface.ts'
+import type { RoadBed } from './junctions.ts'
 import { course, move } from './course.ts'
+import { overCulvert } from './culvert.ts'
 
 // Running distance, transverse distance and half-width in metres. Each
 // section has its own cut, so even narrow uphill alleys keep their courses.
@@ -32,22 +33,28 @@ export function stoneCourses(material:MeshLambertMaterial) {
       } else if(vStreet.z>.01) {
         float inset=vStreet.z-abs(vStreet.y);
         float walk=vStreet.z>1.7 ? .69 : .15;
-        float curb=1.-smoothstep(walk-.03,walk+.03,inset);
-        float gutter=1.-smoothstep(.066,.111,abs(inset-walk-.098));
-        vec2 pitch=mix(vec2(.34,.62),vec2(.77,walk),curb);
-        vec2 paving=vec2(vStreet.x,mix(vStreet.y,inset,curb))/pitch;
-        // Attenuate each joint by its footprint to avoid a crawling grid.
-        vec2 fw=max(fwidth(paving),vec2(.0001));
-        paving.y+=mod(floor(paving.x),2.)*.5*(1.-curb);
+        vec2 pixel=max(fwidth(vStreet.xy),vec2(.0001));
+        float blur=.012+pixel.y*.5;
+        float curb=1.-smoothstep(walk-blur,walk+blur,inset);
+        float gutter=(1.-smoothstep(.064-blur,.092+blur,abs(inset-walk-.098)))
+          *(1.-smoothstep(.13,.69,pixel.y));
+        // 石面和路沿分别取样。混合两个坐标系会把边界的石缝拉成锯齿。
+        bool side=inset<walk;
+        vec2 pitch=side ? vec2(.77,walk) : vec2(.34,.62);
+        vec2 paving=vec2(vStreet.x,side ? inset : vStreet.y)/pitch;
+        vec2 fw=pixel/pitch;
+        if(!side)paving.y+=mod(floor(paving.x),2.)*.5;
         vec2 cell=floor(paving);
         float salt=fract(52.982*fract(dot(cell,vec2(.06711056,.00583715))));
         vec2 joint=(.5-abs(fract(paving)-.5))*pitch;
-        vec2 edge=1.-smoothstep(vec2(.0),vec2(.018)+pitch*fw*.5,joint);
+        vec2 edge=1.-smoothstep(vec2(.0),vec2(.016)+pixel*.5,joint);
         float cut=max(edge.x,edge.y);
         float close=1.-smoothstep(.12,.64,max(fw.x,fw.y));
-        float value=1.+((salt-.5)*.228-.29*cut)*close;
-        value*=1.-.44*gutter;
-        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.326,.273,.208),curb*.70)*value;
+        float lip=(1.-smoothstep(.012,.037,min(joint.x,joint.y)))*(1.-cut);
+        float value=1.+((salt-.5)*.207-.30*cut+.061*lip)*close;
+        value*=1.-.36*gutter;
+        vec3 stone=mix(diffuseColor.rgb,vec3(.326,.273,.208),curb*.70);
+        diffuseColor.rgb=stone*value;
       }
     `)
   }
@@ -93,7 +100,7 @@ function masonry(b:Batch,a:XYZ,c:XYZ,d:XYZ,e:XYZ,stone:number,depth:number) {
 
 /** Carry the stone paving from the landward end of each wooden pier up to
  * the fish market. Cut the kerb at the hauling path instead of blocking it. */
-export function shorePaths(cover:Paving,gaps:XYZ[]) {
+export function shorePaths(bed:RoadBed,gaps:XYZ[]) {
   for(const {kind,polygon:[a,b,c,d]} of site.quays) {
     if(kind!=='finger'||a[0]>-100||a[1]<10)continue
     const x=(c[0]+d[0])*.5,z=(c[1]+d[1])*.5
@@ -108,7 +115,7 @@ export function shorePaths(cover:Paving,gaps:XYZ[]) {
     if(best>=18||best<2.5)continue
     const u=dx/best,v=dz/best
     const [s]=course([[x,0,z],[x+dx,0,z+dz]],2*w)
-    cover.cover([s.point(0,-w),s.point(0,w),s.point(1,w),s.point(1,-w)].map(([a,,b])=>[a,b]),.043,
+    bed.add([s.point(0,-w),s.point(0,w),s.point(1,w),s.point(1,-w)].map(([a,,b])=>[a,b]),
       ()=>0x887f72,(a,b)=>[(a-x)*u+(b-z)*v,(b-z)*u-(a-x)*v,w])
     gaps.push([x+dx-u*1.8,w+.65,z+dz-v*1.8])
   }
@@ -118,13 +125,14 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
   if(r.width<3.4)return
   const line=r.points.map(([x,z]):XYZ=>[x,0,z])
   for(const [index,{point:p,run,half:w}] of course(line,r.width).entries()) {
-    if(sharedBlock(r.id,index))continue
+    if(sharedBlock(r.id,index)||(!index&&(r.id==='R036'||r.id==='R037')))continue
     // A long chord can disappear into the bank at a break of slope.
     // Keep long coping blocks on level ground, split only uneven spans.
     const count=Math.ceil(run/1.08)
-    for(const side of [-1,1]) {
-      const edge=side*(w-.69)
-      for(let i=0;i<count;i++) {
+    for(let i=0;i<count;i++) {
+      if(overCulvert(r,index+1,i*run/count,(i+1)*run/count))continue
+      for(const side of [-1,1]) {
+        const edge=side*(w-.69)
         const t=(i+.5)/count
         const [x,,z]=p(t,edge)
         if(crossing(x,z,r)||ways.some(inside=>inside(x,z))) continue
@@ -157,7 +165,8 @@ export function shoulders(blocks:Map<number,Batch>,r:typeof site.roads[number],g
         const [a,,c]=p(t,w*side)
         const [m,,n]=p(t,(w+1.25)*side)
         const rise=terrainHeight(m,n)-terrainHeight(a,c)
-        if(crossing(a,c,r)||a>-82||c<25)continue
+        if(crossing(a,c,r)||a>-82||c<25||
+          gaps.some(([x,radius,z])=>(x-a)**2+(z-c)**2<radius*radius))continue
         if(rise<-.88) {
           // A low stone sill and iron handrail protect the downhill edge.
           const left=i/count,right=(i+1)/count

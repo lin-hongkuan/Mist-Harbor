@@ -17,6 +17,20 @@ function windward(x:number,z:number) {
   return fracture(.036*x+.028*z,.040*z-.008*x)*.86+fracture(x*.123,z*.151)*.39
 }
 
+// workingEdge 包含主码头的栈桥和独立建筑。镇内地块、道路和沟渠则由
+// inTown 查询。仅当树冠会越界时才沿半径向内搜索，给路肩留出余量。
+function room(x:number,z:number,radius:number) {
+  const edge=Math.min(radius,workingEdge(x,z)-.14)
+  if(!inTown(x,z,edge+.14))return Math.max(0,edge)
+  let lo=0,hi=edge
+  for(let i=0;i<6;i++) {
+    const r=(lo+hi)*.5
+    if(inTown(x,z,r+.14))hi=r
+    else lo=r
+  }
+  return lo
+}
+
 // A cluster of low, split rocks with a strip of lichen on the exposed face.
 function outcrop(b:Batch,[x,y,z]:XYZ,r:number) {
   const a:XYZ=[x-r,y-.29*r,z-.41*r], c:XYZ=[x+r,y-.27*r,z+.51*r]
@@ -59,7 +73,16 @@ export function woodland(sectors:Sectors,height:Surface) {
   const random=()=>((stream=Math.imul(stream,1664525)+1013904223)>>>0)/4294967296
   const plots=new Map<number,XYZ[]>()
   const key=(x:number,z:number)=>x*512+z
-  const canopy=new Canopy()
+  const canopy=new Canopy(height,room)
+
+  function shrub(b:Batch,base:XYZ,h:number) {
+    const size=room(base[0],base[2],h*1.01)/1.01
+    if(size>.12)gorse(b,base,size,height)
+  }
+  function grass(b:Batch,base:XYZ,h:number) {
+    const size=room(base[0],base[2],h*1.19)/1.19
+    if(size>.09)reeds(b,base,size,height)
+  }
 
   function understory(x:number,z:number,y:number,h:number) {
     const b=sectors.at(x,z)
@@ -73,8 +96,8 @@ export function woodland(sectors:Sectors,height:Surface) {
       if(floor<.54 || Math.abs(floor-y)>.89*dist)continue
       const base:XYZ=[u,floor-.08,v]
       if(i===0 || i===2)outcrop(b,base,r*(.49+.55*b.rng()))
-      else if(i===1 && b.rng()>.34)gorse(b,base,r*(.71+.72*b.rng()))
-      else reeds(b,base,r*(.43+.34*b.rng()))
+      else if(i===1 && b.rng()>.34)shrub(b,base,r*(.71+.72*b.rng()))
+      else grass(b,base,r*(.43+.34*b.rng()))
     }
   }
 
@@ -104,7 +127,7 @@ export function woodland(sectors:Sectors,height:Surface) {
       : exposed && random()<.65 ? 'pine'
       : y<34 && exposure+.38*random()<.05 && random()<.63 ? 'birch'
       : random()<.22 ? 'cedar' : 'fir'
-    canopy.plant(x,y-.055,z,h,kind??habit,random)
+    canopy.plant(x,y,z,h,kind??habit,random)
     if(x>-155 && z>-145 && z<108)understory(x,z,y,h)
   }
 
@@ -146,13 +169,13 @@ export function woodland(sectors:Sectors,height:Surface) {
     if(y<.47 || y>42 || fracture(x*.37,z*.24)<.01)continue
     const b=sectors.at(x,z)
     const depth=.37+random()*.78
-    if (random()<.63)gorse(b,[x,y-.11,z],depth)
+    if (random()<.63)shrub(b,[x,y-.11,z],depth)
     for (let j=0;j<3;j++){
       const a=random()*full
       const u=x+Math.cos(a)*depth, v=z+Math.sin(a)*depth
       const h=height(u,v)
       if(h>.47 && Math.abs(h-y)<.82 && workingEdge(u,v)>.49 && !inTown(u,v,.56))
-        reeds(b,[u,h-.06,v],.22+random()*.38)
+        grass(b,[u,h-.06,v],.22+random()*.38)
     }
   }
 
@@ -262,8 +285,8 @@ export function woodland(sectors:Sectors,height:Surface) {
       const y=height(a,c)
       if(y<1 || Math.abs(height(a+.65,c)-y)>.42 || Math.abs(height(a,c+.65)-y)>.42)continue
       const b=sectors.at(a,c)
-      gorse(b,[a,y-.154,c],.88+.69*random())
-      if(d%4>1.5)reeds(b,[a+.31,y-.044,c+.31],.54+.49*random())
+      shrub(b,[a,y-.154,c],.88+.69*random())
+      if(d%4>1.5)grass(b,[a+.31,height(a+.31,c+.31)-.044,c+.31],.54+.49*random())
     }
   }
   return canopy

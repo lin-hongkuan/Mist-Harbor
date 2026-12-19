@@ -5,6 +5,7 @@ import { terrainHeight } from '../terrain.ts'
 import { awning, bin, cart, creel, iron, oak, old } from './goods.ts'
 import { resident } from './residents.ts'
 import { gorse, reeds } from '../terrain/botany.ts'
+import { onApproach } from './clearance.ts'
 
 const granite=0x726c64, coping=0xb7a58b, bronze=0x354444
 
@@ -120,8 +121,9 @@ function clockSquare(b:Batch,street:number) {
     // by the street builder, so leave its full 8.66 m width clear.
     // The survey axes differ by 0.013 radians. Work from the stair
     // centreline here to keep both inner ends flush against its parapet.
-    b.at(-.73+s*6.933,0,11.851+s*.09,-.013,()=>{
-      b.box(0,1.985,.806,5.162,2.157,2.356,granite)
+    b.at(-.73+s*6.933,0,12.59+s*.09,-.013,()=>{
+      // 台地外缘退至路肩后面，基脚落到钟楼街下方。
+      b.box(0,1.406,.806,5.162,3.315,2.356,granite)
       b.box(0,2.981,-.295,5.216,.181,.42,coping)
       for(const x of [-2.307,0,2.307]) {
         b.box(x,2.246,-.408,.449,1.965,.418,shade(granite,1.11))
@@ -135,14 +137,14 @@ function clockSquare(b:Batch,street:number) {
   }
   // A short second flight faces the fishmongers' lane. Its top follows
   // the plaza, then the lower treads meet the rising bank at street level.
-  b.box(0,-.188,-7.346,4.466,.462,.816,granite)
-  const steps=[.042,.021,-.047,-.129,-.253,-.409,-.579,-.749,-.919,-1.089,-1.259,-1.429]
-  while(steps[steps.length-1]>street+.183)steps.push(steps[steps.length-1]-.17)
-  for(const [i,y] of steps.entries()) {
-    const z=-7.886-.272*i
-    b.box(0,y-.447,z,4.41,.894,.274,shade(0x908371,.927+.117*b.rng()))
-    b.box(0,y-.029,z-.126,4.454,.057,.049,coping)
-    for(const s of [-1,1])b.box(s*2.262,y-.192,z,.299,.882,.277,granite)
+  b.box(0,-.507,-7.346,4.466,1.1,.816,granite)
+  // 两米进深内等分实测高差，最下一级在渔行街路缘前结束。
+  const count=Math.max(1,Math.ceil((.043-street)/.17)-1),run=2.05/count
+  for(let i=0;i<count;i++) {
+    const z=-7.754-run*(i+.5),y=.043+(street-.043)*(i+1)/(count+1)
+    b.box(0,y-.58,z,4.41,1.16,run+.002,shade(0x908371,.927+.117*b.rng()))
+    b.box(0,y-.029,z-run*.5+.012,4.454,.057,.049,coping)
+    for(const s of [-1,1])b.box(s*2.262,y-.395,z,.299,1.29,run+.004,granite)
   }
   b.at(10.931,.036,.111,-1.526,()=>marketStand(b,0x3f7571,9))
   b.at(8.277,.046,1.061,1.295,()=>resident(b,7,'listen'))
@@ -194,15 +196,24 @@ export function civic(row:(x:number)=>Batch) {
       b.at(px,terrainHeight(px,pz),pz,t+yaw,fn)
     }
     if(name==='钟楼广场') {
-      const street=terrainHeight(x-11.4*Math.sin(yaw),z-11.4*Math.cos(yaw))+.06
+      const street=terrainHeight(x-9.85*Math.sin(yaw),z-9.85*Math.cos(yaw))+.06
       at(0,0,0,()=>clockSquare(b,street-terrainHeight(x,z)))
     }
     if(name==='礼拜堂小院'||name==='校院'||name==='海员花园') {
       const h=Math.hypot(a[0]-corner[0],a[1]-corner[1])*.5-.58
-      const width=h-2.4,v=name==='礼拜堂小院'?-7.74:name==='校院'?-5.49:-5.94
+      const v=name==='礼拜堂小院'?-7.74:name==='校院'?-5.49:-5.94
       for(const s of [-1,1]) {
-        at(s*(h-width*.5),v,0,()=>parapet(b,width,name!=='校院'))
-        if(name!=='校院')at(s*2.4,v,0,()=>b.at(0,.869,0,0,()=>lantern(b)))
+        // 让出转角道路和偏轴的教堂门廊。端柱、柱帽及其灯座共用标高。
+        const blocked=(u:number)=>onApproach(x+s*u*Math.cos(yaw)+v*Math.sin(yaw),
+          z+v*Math.cos(yaw)-s*u*Math.sin(yaw),.58,true)
+        let inner=2.4,outer=h
+        while(inner<outer&&blocked(inner))inner+=.16
+        while(outer>inner&&blocked(outer))outer-=.16
+        if(outer-inner<1.1)continue
+        at(s*(outer+inner)*.5,v,0,()=>{
+          parapet(b,outer-inner,name!=='校院')
+          if(name!=='校院')b.at(-s*(outer-inner)*.5,.886,0,0,()=>lantern(b))
+        })
       }
     }
   }

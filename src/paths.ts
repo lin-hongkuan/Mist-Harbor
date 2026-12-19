@@ -27,7 +27,7 @@ export function createPaths(scene: Scene) {
   const surface=paving()
   runnels(surface)
   arable(scene,surface)
-  const gaps=doorsteps(scene,surface)
+  const gaps=doorsteps(scene)
   islandRoutes(scene,surface,gaps)
   surface.finish(scene)
   // The replay and camera are free to jump. Refresh visibility from the

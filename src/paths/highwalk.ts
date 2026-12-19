@@ -11,7 +11,7 @@ const tar = 0x332f2b, oak = 0x584534, rope = 0x655542, iron = 0x383432
 function decking(b: Batch, s: Strip) {
   const { point: p, rise, run, half: w } = s
   const steep = Math.abs(rise) > run * .335
-  ribbon(b,s,steep ? .095 : .022,.118,tar)
+  ribbon(b,s,steep ? .132 : .022,.118,tar)
   if (steep) return flight(b,s,true)
   const count = Math.ceil(run / .304)
   let start = 0
@@ -70,7 +70,7 @@ function bent(b: Batch, s: Strip, u: number, reinforced: boolean) {
   }
   if (!reinforced) return
   const [x,y,z] = p(u,-.852)
-  const base = Math.min(terrainHeight(x,z)-.55,y-1.18)
+  const base = Math.min(terrainHeight(x,z)-.55,y-2.24)
   const head = p(u,-.852,-.345)
   const toe: XYZ = [x,base,z]
   b.tube(toe,head,.175,0x483e33,.121,6)
@@ -181,7 +181,8 @@ export function highwalk(b: Batch) {
   // Use the same mitre and bearing for both decks at the hospital turn.
   // The separate railing runs leave the lighthouse branch accessible.
   const joint=line.length-1
-  const strips=course([...line,...footpaths.c15.slice(1,-1)],2.22)
+  const approach=footpaths.c11.at(-2)!
+  const strips=course([approach,...line,...footpaths.c15.slice(1,-1)],2.22).slice(1)
   viaduct(b,strips.slice(0,joint))
   viaduct(b,strips.slice(joint),true)
 

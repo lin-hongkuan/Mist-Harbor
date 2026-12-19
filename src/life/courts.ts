@@ -173,14 +173,15 @@ export function court(b: Batch, name: string, [a, next, opposite]: XZ[]) {
       local(-3.353, -1.867, 3.02, 7, 'sort')
       break
     case '鱼市':
-      at(5.31, -.77, Math.PI / 2 + .033, cart)
-      at(3.964, -.841, .094, () => creel(b, .313, true))
-      local(7.876, -.882, 1.353, 10, 'listen')
-      at(8.994, -.579, -1.661, () => {
+      // 大棚和码头之间有陡坎，车轮、车脚和收鱼人都落在下层铺面上。
+      at(4.48, -1.525, Math.PI / 2 + .033, cart)
+      yardBasket(3.19, -1.46, .094, .313, true)
+      local(7.53, -1.52, 1.353, 10, 'listen')
+      at(8.67, -1.65, -1.661, () => {
         resident(b, 1, 'offer')
         b.at(0, 1.065, .498, 0, () => bin(b, true, .142))
       })
-      local(-3.725, -.366, -.562, 8, 'listen')
+      local(-3.94, -.86, -.562, 8, 'listen')
       break
     case '钟楼广场':
       at(-2.045, -1.657, -.172, () => cistern(b, false))
@@ -208,7 +209,7 @@ export function court(b: Batch, name: string, [a, next, opposite]: XZ[]) {
       break
     case '校院':
       at(-8.39, -.931, 1.48, bench)
-      at(5.861, -5.207, Math.PI, board)
+      at(5.861, -4.53, Math.PI, board)
       break
     case '渡口':
       at(-3.104, -1.124, -.862, cart)

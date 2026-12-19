@@ -48,6 +48,22 @@ function clip(poly:XYZ[],a:XZ,b:XZ) {
 const bucket=(x:number)=>Math.floor(x/16)
 const key=(x:number,z:number)=>x*512+z
 
+// 批次最终以 Float32 存储。接近切点的两个顶点可能在写入时
+// 变成同一点，先按实际精度剔除这类零面积角，保留其余有效扇面。
+function clean(tile:XYZ[]) {
+  for(let j=0;j<tile.length && tile.length>=3;){
+    const p=tile[(j+tile.length-1)%tile.length], q=tile[j], r=tile[(j+1)%tile.length]
+    const x=Math.fround(p[0]),z=Math.fround(p[2])
+    const area=(Math.fround(q[0])-x)*(Math.fround(r[2])-z)-
+      (Math.fround(q[2])-z)*(Math.fround(r[0])-x)
+    if(area< -1e-9)j++
+    else {
+      tile.splice(j,1)
+      j=Math.max(0,j-1)
+    }
+  }
+}
+
 /** Clip every overlay to the actual island triangles. At a crest the road
  * and crops acquire the same cut and normals as the stone beneath them,
  * avoiding floating ribbons or buried switchbacks from endpoint interpolation.
@@ -88,9 +104,8 @@ export function paving() {
           for(let j=0;j<section.length && tile.length>=3;j++){
             tile=clip(tile,section[j],section[(j+1)%section.length])
           }
+          clean(tile)
           if(tile.length<3)continue
-          const [p,q,r]=tile
-          if(Math.abs((q[0]-p[0])*(r[2]-p[2])-(q[2]-p[2])*(r[0]-p[0]))<1e-7)continue
           const id=key(Math.floor(a[0]/178),Math.floor(a[2]/178))
           let group=districts.get(id)
           if(!group) {group={batch:new Batch(),uv:[]};districts.set(id,group)}
@@ -112,8 +127,7 @@ export function paving() {
       mesh.userData.pathRange=466
       mesh.userData.overview=true
       mesh.castShadow=false
-      // The class offsets stagger crossings. Keep depth writes so the crest
-      // of a steep lane occludes the paving on its opposite side.
+      // 路口同一标高且只铺一次。保留深度写入，让坡顶遮住背坡。
       mesh.renderOrder=1
       mesh.material.polygonOffset=true
       mesh.material.polygonOffsetFactor=-.4

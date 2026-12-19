@@ -106,9 +106,16 @@ export function lanes(row:(x:number)=>Batch) {
     const trade=p.kind==='shop'||p.kind==='inn'
     b.at(x,y,z,yaw,()=>{
       if(i!==51 && (trade||i%3===0))b.at(sign*(p.width*.5-.403),2.877,0,0,()=>sconce(b))
-      if(i===50)b.at(.982,.045,0,0,()=>fishmonger(b))
-      else if(i===32||i===33){
-        b.at(i===32?1.05:1.913,.041,0,0,()=>{
+      if(i===50)b.at(1.128,.045,0,0,()=>fishmonger(b))
+      else if(i===33){
+        // 仓库门宽近 2.5 米，右侧余宽只容得下一列桶筐。
+        b.at(2.185,.041,0,0,()=>{
+          ledge(b,1.162,1.013)
+          b.at(0,0,.49,.097,()=>barrel(b,.878))
+          b.at(0,.878,.49,.23,()=>creel(b,.228))
+        })
+      } else if(i===32){
+        b.at(1.05,.041,0,0,()=>{
           ledge(b,1.922,1.013)
           b.at(-.411,0,.49,.097,()=>barrel(b,.878))
           b.at(.36,0,.466,.178,()=>barrel(b,.661))
@@ -135,18 +142,19 @@ export function lanes(row:(x:number)=>Batch) {
   // the quay. Keep the haul lanes across the street clear of cargo.
   const at=(x:number,z:number,a:number,fn:(b:Batch)=>void)=>{
     const b=row(x)
-    b.at(x,terrainHeight(x,z)+.061,z,a,()=>fn(b))
+    b.at(x,terrainHeight(x,z)+.011,z,a,()=>fn(b))
   }
-  at(-182.94,92.71,-1.145,cart)
-  at(-184.68,93.50,1.997,b=>resident(b,6,'offer'))
-  at(-195.11,96.47,2.555,b=>resident(b,9,'bid'))
-  at(-194.38,95.15,-.586,b=>resident(b,10))
-  at(-189.97,116.02,2.585,b=>resident(b,1,'offer'))
-  at(-189.23,114.79,-1.16,b=>resident(b,4))
-  at(-189.71,115.39,.081,b=>creel(b,.232,true))
-  at(-181.09,67.26,2.007,cart)
-  at(-181.56,68.02,2.431,b=>resident(b,3,'sort'))
-  at(-194.3,73.21,.22,b=>{
+  // 两车平行于街沿停放，避开 51 号店前的台阶和转角的旗杆。
+  at(-183.21,88.55,-1.162,cart)
+  at(-181.86,88.04,-1.17,b=>resident(b,6,'offer'))
+  at(-195.71,94.15,1.95,b=>resident(b,9,'bid'))
+  at(-194.32,93.59,-1.19,b=>resident(b,10))
+  at(-190.77,113.51,1.93,b=>resident(b,1,'offer'))
+  at(-189.37,112.98,-1.21,b=>resident(b,4))
+  at(-190.07,113.24,.081,b=>creel(b,.232,true))
+  at(-181.09,67.86,1.966,cart)
+  at(-182.38,68.36,1.93,b=>resident(b,3,'sort'))
+  at(-194.5,72.84,.22,b=>{
     barrel(b,.862)
     b.at(.677,0,.184,.042,()=>barrel(b,.728))
     b.at(.676,.731,.177,.046,()=>creel(b,.24,true))

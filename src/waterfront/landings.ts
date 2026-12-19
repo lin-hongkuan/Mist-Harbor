@@ -237,14 +237,16 @@ function incline(b: Batch) {
   }
   for (const s of [-1,1]) {
     const d=s*half
+    // 北侧扶手起柱退到灯塔小径的转角踏板以外。
+    const end=s<0?.91:.975
     b.beam(along(0,d,-.14),along(1,d,-.14),.15,blue)
     for (let j=0;j<5;j++) {
-      const u=.047+.232*j
+      const u=.047+(end-.047)*j/4
       b.tube(along(u,d,-.16),along(u,d,1.064),.023,iron)
       b.tube(along(u,d,-.02),along(u,d,.21),.041,seam)
     }
-    b.beam(along(.047,d,.503),along(.975,d,.503),.026,iron)
-    b.tube(along(.047,d,1.059),along(.975,d,1.059),.033,0x69533e)
+    b.beam(along(.047,d,.503),along(end,d,.503),.026,iron)
+    b.tube(along(.047,d,1.059),along(end,d,1.059),.033,0x69533e)
     b.beam(along(.45,d,-.1),along(.45,d,-2.74),.12,iron)
   }
 }

@@ -3,6 +3,8 @@ import { Batch, shade } from '../paint.ts'
 import { site, type Parcel } from '../site.ts'
 import { ground, terrainHeight } from '../terrain.ts'
 import { canvas, oak, old, rope } from './goods.ts'
+import { fruitTrees, shadeTrees, skyline } from '../terrain/yards.ts'
+import { onApproach } from './clearance.ts'
 
 // The survey also contains parcels partly covered by a hall or a plaza.
 // Reserve ordinary walls, steps and roads before fitting anything in a yard.
@@ -24,7 +26,9 @@ const exclusions = [
       return (x - px - u * t) ** 2 + (z - pz - v * t) ** 2 < guard ** 2
     }
   })),
-  ...site.trees.map(([x, z]) => (px: number, pz: number) => (px - x) ** 2 + (pz - z) ** 2 < 1.72 ** 2),
+  ...[...site.trees,...shadeTrees,...skyline,...fruitTrees].map(([x, z]) =>
+    (px: number, pz: number) => (px - x) ** 2 + (pz - z) ** 2 < 1.72 ** 2),
+  (x:number,z:number)=>onApproach(x,z,.46),
 ]
 
 function line(b: Batch, span: number, colour: number) {

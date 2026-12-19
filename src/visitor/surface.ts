@@ -1,5 +1,7 @@
 import { Mesh, InstancedMesh, SkinnedMesh, Triangle, Vector3, Matrix4, Ray, type Scene } from 'three'
 import { terrainHeight } from '../terrain.ts'
+import { innerLevel } from '../atlas.ts'
+import { lockLift } from '../weather/current.ts'
 
 // Only the static scenery present when this index is created can stop the
 // traveller. A moving story actor never acquires a dependency on this mesh.
@@ -82,7 +84,9 @@ export function walkingSurface(scene:Scene) {
     }
   }
   const empty:number[]=[]
-  function floor(x:number,z:number,at:number) {
+  // 脚底和投影也要取到桥面、台阶，不能用下方的海床或山坡代替。
+  // 只有角色中心负责判定通行，脚尖探测不得改变人物的碰撞位置。
+  function support(x:number,z:number,at:number) {
     let h=terrainHeight(x,z)
     if(h>at+.355)return NaN
     const list=bins.get(cell(x,z))??empty
@@ -94,10 +98,17 @@ export function walkingSurface(scene:Scene) {
       if(y<=h || y>at+.355 || y<at-.55)continue
       h=y
     }
-    if(h<.35||h<at-.55)return NaN
-    for(const [u,v,r,y] of trunks.get(cell(x,z))??[])
-      if(Math.abs(h-y)<2.2&&(x-u)**2+(z-v)**2<(r+.24)**2)return NaN
-    for(const code of list) {
+    // 内港水面比外海高一米。按满闸判定，避免回放跳转后站进水里。
+    if(h<at-.55||h<.35||h<innerLevel+.18&&h<lockLift(x,z,innerLevel,0)+.18)return NaN
+    return h
+  }
+  function floor(x:number,z:number,at:number) {
+    const h=support(x,z,at)
+    if(!Number.isFinite(h))return NaN
+    const key=cell(x,z)
+    for(const [u,v,r,y,height=4] of trunks.get(key)??[])
+      if(h<y+height&&h+1.73>y&&(x-u)**2+(z-v)**2<(r+.24)**2)return NaN
+    for(const code of bins.get(key)??empty) {
       const g=groups[Math.floor(code/stride)]
       read(g,code%stride)
       const {a,b,c}=face
@@ -121,10 +132,17 @@ export function walkingSurface(scene:Scene) {
     ray.direction.subVectors(eye,target).normalize()
     shoulder.set(-ray.direction.z,0,ray.direction.x).setLength(.145)
     let limit=span,lastCell=NaN
-    for(let d=.22;d<limit+.2;d+=.22) {
+    for(let d=.1;d<limit+.2;d+=.2) {
       ray.at(d,foot)
       if(terrainHeight(foot.x,foot.z)>foot.y-.17){limit=Math.min(limit,d-.23);break}
       const key=cell(foot.x,foot.z)
+      // 实例树随镜头切换细节，固定的树干记录在各级细节间保持一致。
+      for(const [x,z,r,y,height=4] of trunks.get(key)??[]){
+        if(foot.y>=y-.1&&foot.y<y+height&&(foot.x-x)**2+(foot.z-z)**2<(r+.15)**2){
+          limit=Math.min(limit,d-.15)
+          break
+        }
+      }
       if(key===lastCell)continue
       lastCell=key
       for(const code of bins.get(key)??empty) {
@@ -133,14 +151,15 @@ export function walkingSurface(scene:Scene) {
           ray.origin.copy(target).addScaledVector(shoulder,k)
           if(ray.intersectTriangle(face.a,face.b,face.c,false,near)){
             const q=near.distanceTo(ray.origin)
-            if(q>.18)limit=Math.min(limit,q-.23)
+            if(q>.001)limit=Math.min(limit,q-.13)
           }
         }
       }
       ray.origin.copy(target)
     }
-    return Math.max(.56,limit)
+    // 最短臂长仍需留在墙的内侧。过近时上层会隐去旅人。
+    return Math.max(.065,limit)
   }
-  return {floor,boom,prepare}
+  return {floor,support,boom,prepare}
 }
 export type WalkingSurface=ReturnType<typeof walkingSurface>

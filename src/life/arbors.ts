@@ -6,6 +6,7 @@ import { inTown } from '../district.ts'
 import { terrainHeight } from '../terrain.ts'
 import { gorse, pine, reeds } from '../terrain/botany.ts'
 import { footpaths } from '../walk.ts'
+import { crownSpace, onApproach } from './clearance.ts'
 
 const bark = 0x584437
 const leaf = [0x5d6b40,0x364c42,0x676536,0x3f533e,0x4e6447,0x6b793d]
@@ -13,10 +14,11 @@ const pear = [0x76783f,0x876432,0x776637,0x5d6c40,0x927340]
 
 // Long, sloping shoulders shelter a dark hollow beneath the limb. Break
 // the outer edge into hanging sprays, with gaps between adjacent forks.
-function spray(b: Batch, [x,y,z]: XYZ, yaw: number, r: number, tone: number) {
+type Fit=(p:XYZ)=>XYZ
+function spray(b: Batch, [x,y,z]: XYZ, yaw: number, r: number, tone: number, fit:Fit) {
   const start=b.cursor
   const u = r*Math.cos(yaw), v = r*Math.sin(yaw)
-  const p = (a: number, h: number, s: number): XYZ => [x+a*u-s*v, y+h*r, z+a*v+s*u]
+  const p = (a: number, h: number, s: number): XYZ => fit([x+a*u-s*v, y+h*r, z+a*v+s*u])
   const heel = p(-.62,.18,.05), base = p(-.08,-.29,0)
   const crest = p(-.16,.52+b.rng()*.27,.13)
   const spine = p(.57,.43,-.09), end = p(1.19,.08-b.rng()*.2,-.06)
@@ -78,7 +80,7 @@ function spray(b: Batch, [x,y,z]: XYZ, yaw: number, r: number, tone: number) {
 
 // A low fork leans inland. The two old arms carry unequal platforms of
 // foliage; a younger shoot has grown up through the gap between them.
-function pollard(b: Batch, h: number, width: number, tone: number) {
+function pollard(b: Batch, h: number, width: number, tone: number, fit:Fit, rise:(dx:number,dz:number)=>number) {
   b.contact(width*.83)
   const p = (x: number,y: number,z: number): XYZ => [x*width,y*h,z*width]
   const knee = p(-.094,.175,.036), fork = p(.073,.36,.016)
@@ -88,7 +90,9 @@ function pollard(b: Batch, h: number, width: number, tone: number) {
   b.tube(fork,split,.029*h,bark,.021*h,5)
   for (let j=0; j<4; j++) {
     const a = 1.57*j+.4*b.rng()
-    b.tube(p(-.023,.086,0),p(.25*Math.cos(a),-.025,.25*Math.sin(a)),h*.021,bark,h*.006,4)
+    const toe=p(.25*Math.cos(a),-.025,.25*Math.sin(a))
+    toe[1]+=Math.min(0,rise(toe[0],toe[2]))
+    b.tube(p(-.023,.086,0),toe,h*.021,bark,h*.006,4)
   }
   const phase = b.rng()*6.28
   for (let j=0; j<6; j++) {
@@ -98,22 +102,22 @@ function pollard(b: Batch, h: number, width: number, tone: number) {
     const elbow = p(.092+reach*.74*u-.09*v,lift-.13,.06+reach*.54*v+.13*u)
     const node = p(.17+reach*u,lift,reach*v)
     const crook = p(.029+reach*.37*u+.065*v,lift-.165-b.rng()*.064,.03+reach*.41*v)
-    b.tube(j<3 ? fork : split,crook,.018*h,bark,.014*h,5)
-    b.tube(crook,elbow,.015*h,bark,.011*h,4)
-    b.tube(elbow,node,.011*h,bark,.005*h,4)
+    b.tube(j<3 ? fork : split,fit(crook),.018*h,bark,.014*h,5)
+    b.tube(fit(crook),fit(elbow),.015*h,bark,.011*h,4)
+    b.tube(fit(elbow),fit(node),.011*h,bark,.005*h,4)
     const r = width*(.436+b.rng()*.147)
-    spray(b,node,a,r,shade(tone,.71+j*.077))
+    spray(b,node,a,r,shade(tone,.71+j*.077),fit)
     const spur = p(.12+reach*u-.26*v,lift+.084,reach*v+.25*u)
-    b.tube(elbow,spur,.008*h,bark,.003*h,3)
-    spray(b,spur,a+1.16,.79*r,shade(tone,.94+j*.055))
+    b.tube(fit(elbow),fit(spur),.008*h,bark,.003*h,3)
+    spray(b,spur,a+1.16,.79*r,shade(tone,.94+j*.055),fit)
     if (j%2===0) {
       const tuft = p(.2+reach*u+.22*v,lift-.056,reach*v-.22*u)
-      b.tube(elbow,tuft,.009*h,bark,.003*h,3)
-      spray(b,tuft,a-.76,.72*r,shade(tone,.81+j*.045))
+      b.tube(fit(elbow),fit(tuft),.009*h,bark,.003*h,3)
+      spray(b,tuft,a-.76,.72*r,shade(tone,.81+j*.045),fit)
     } else {
       const snag = p(.25+reach*u-.16*v,lift-.14,reach*v-.04*u)
-      b.tube(crook,snag,.008*h,bark,.003*h,3)
-      b.tube(snag,p(.31+reach*u-.17*v,lift-.07,reach*v-.11*u),.003*h,bark,0,3)
+      b.tube(fit(crook),fit(snag),.008*h,bark,.003*h,3)
+      b.tube(fit(snag),fit(p(.31+reach*u-.17*v,lift-.07,reach*v-.11*u)),.003*h,bark,0,3)
     }
   }
 }
@@ -124,7 +128,7 @@ function thrift(b:Batch,[x,y,z]:XYZ,size:number,dye:number) {
   for(let i=0;i<8;i++){
     const a=i*2.4, u=Math.cos(a)*size,v=Math.sin(a)*size
     const h=size*(.51+.37*b.rng())
-    const heel:XYZ=[x+.26*u,y-.17*size,z+.26*v]
+    const heel:XYZ=[x+.26*u,Math.min(y-.17*size,terrainHeight(x+.26*u,z+.26*v)-.035),z+.26*v]
     const fold:XYZ=[x+.45*u,y+h*.75,z+.45*v]
     const lip:XYZ=[x+.75*u,y+h*.53,z+.75*v]
     b.face([heel,[fold[0]-.19*v,fold[1],fold[2]+.19*u],lip,fold],
@@ -141,6 +145,10 @@ function thrift(b:Batch,[x,y,z]:XYZ,size:number,dye:number) {
 }
 
 export function streetTrees(row: (x: number) => Batch) {
+  // 狭窄的绿带保留矮株，把枝叶外缘也算入道路和门前通道的退距。
+  function room(x:number,z:number,r:number) {
+    return !inTown(x,z,r)&&!onApproach(x,z,r)
+  }
   const paths=['c13','c20','c37','c38','c39','c40'].flatMap(id=>
     footpaths[id].slice(1).map(([u,,v],i)=>{
       const [x,,z]=footpaths[id][i],dx=u-x,dz=v-z
@@ -166,26 +174,31 @@ export function streetTrees(row: (x: number) => Batch) {
       const h=terrainHeight(u,v)
       if(h<3||besideSteps(u,v,j<4?1.97:1.54)||inTown(u,v,.24)||Math.abs(h-terrainHeight(u+.18,v))>.19)continue
       const foot:XYZ=[u,h-.045,v]
-      if(j<4)gorse(b,foot,.54+b.rng()*.36)
+      if(j<4)gorse(b,foot,.54+b.rng()*.36,terrainHeight)
       else if(j%4===0)thrift(b,foot,.24+b.rng()*.23,j%3?0xefcc88:0xd58268)
-      else reeds(b,foot,.15+b.rng()*.38)
+      else reeds(b,foot,.15+b.rng()*.38,terrainHeight)
     }
   }
   const plant = (x: number,z: number,h: number,w: number,paved=false) => {
     const b = row(x)
     const palette=x<-541 || (z>101 && Math.sin(x*.93+z*.32)>.79) ? pear : leaf
     const tone = palette[Math.floor(b.rng()*palette.length)]
-    b.at(x,terrainHeight(x,z),z,b.rng()*1.48-.96,()=>pollard(b,h,w,tone))
+    const yaw=b.rng()*1.48-.96,y=terrainHeight(x,z),c=Math.cos(yaw),s=Math.sin(yaw)
+    const rise=(dx:number,dz:number)=>terrainHeight(x+c*dx+s*dz,z-s*dx+c*dz)-y
+    const {fit}=crownSpace(x,z,yaw,w*2.6)
+    b.at(x,y,z,yaw,()=>pollard(b,h,w,tone,fit,rise))
     if(paved)return
     // Roots, grasses and flowering thrift follow the slope individually.
     const phase=b.rng()*6.28, hue=b.rng()<.65?0xe4c989:0xc87f65
     for(let i=0;i<6;i++){
       const a=phase+.67*i, r=.59+b.rng()*.61
       const u=x+r*Math.sin(a),v=z+r*Math.cos(a)
-      if(inTown(u,v,.38))continue
+      const flowers=i===0||i===3
+      const size=flowers?.34+.27*b.rng():.31+.49*b.rng()
+      if(!room(u,v,size*(flowers?.81:1.21)))continue
       const base:XYZ=[u,terrainHeight(u,v)-.036,v]
-      if(i===0 || i===3)thrift(b,base,.34+.27*b.rng(),hue)
-      else reeds(b,base,.31+b.rng()*.49)
+      if(flowers)thrift(b,base,size,hue)
+      else reeds(b,base,size,terrainHeight)
     }
   }
   for (const [x,z,h] of site.trees) plant(x,z,h*1.47,Math.min(2.21,h*.66))
@@ -204,21 +217,23 @@ export function streetTrees(row: (x: number) => Batch) {
       })
     }
     for (const [u,v,size] of [[.47,-.21,.62],[-.36,-.44,.44],[-.51,.15,.33]]) {
-      const foot: XYZ = [x+u,terrainHeight(x+u,z+v)+(paved ? .09 : 0),z+v]
-      if (size>.5) gorse(b,foot,size)
-      else reeds(b,foot,size)
+      const foot: XYZ = [x+u,paved?terrainHeight(x,z)+.072:terrainHeight(x+u,z+v)-.04,z+v]
+      if (size>.5) gorse(b,foot,size,paved?undefined:terrainHeight)
+      else reeds(b,foot,size,paved?undefined:terrainHeight)
     }
   }
   for (const [x,z,h] of skyline) {
     const b=row(x)
-    pine(b,[x,terrainHeight(x,z),z],h,true)
+    const {room:radius}=crownSpace(x,z,0,.4*h)
+    pine(b,[x,terrainHeight(x,z),z],h,true,terrainHeight,Math.min(1,radius/(h*.32)))
     for(let i=0;i<11;i++) {
       const a=i*2.4, r=.82+1.87*b.rng()
       const u=x+r*Math.cos(a),v=z+r*Math.sin(a)
-      if(inTown(u,v,.82))continue
+      const size=i%3===0?.58:.73+b.rng()*.82
+      if(!room(u,v,size*(i%3===0?1.21:1.03)))continue
       const base:XYZ=[u,terrainHeight(u,v)-.1,v]
-      if(i%3===0)reeds(b,base,.58)
-      else gorse(b,base,.73+b.rng()*.82)
+      if(i%3===0)reeds(b,base,size,terrainHeight)
+      else gorse(b,base,size,terrainHeight)
     }
   }
 
@@ -233,11 +248,15 @@ export function streetTrees(row: (x: number) => Batch) {
       const s=k-reach*.5+p.width*seed*.29
       const t=setback+.31*Math.sin(k*1.73)
       const x=p.x+s*u-t*v, z=p.z+s*v+t*u
-      if(inTown(x,z,.74))continue
+      let size=.78+.52*b.rng()
+      if(!room(x,z,1.03*size)){
+        if(!room(x,z,.71))continue
+        size=.67
+      }
       const y=terrainHeight(x,z)
       if(y<2 || Math.abs(terrainHeight(x+.56,z)-y)>.73)continue
-      gorse(b,[x,y-.136,z],.78+.52*b.rng())
-      if(k%3===0)reeds(b,[x,y-.063,z],.68+b.rng()*.73)
+      gorse(b,[x,y-.136,z],size,terrainHeight)
+      if(k%3===0)reeds(b,[x,y-.063,z],Math.min(size*.83,.68+b.rng()*.73),terrainHeight)
     }
   }
   for(const [x,z,h] of fruitTrees)plant(x,z,h,1.84)
@@ -254,12 +273,12 @@ export function streetTrees(row: (x: number) => Batch) {
     const b=row(x), n=Math.ceil(Math.hypot(dx,dz)*1.33)
     for(let i=0;i<=n;i++){
       const u=x+i/n*dx+.32*b.rng(),v=z+i/n*dz+.41*b.rng()
-      if(inTown(u,v,.65))continue
+      const size=.47+.56*b.rng()
+      if(!room(u,v,size*1.03))continue
       const h=terrainHeight(u,v)
       if(Math.abs(terrainHeight(u+.4,v)-h)>.36||Math.abs(terrainHeight(u,v+.42)-h)>.36)continue
-      const size=.47+.56*b.rng()
-      gorse(b,[u,h-.094,v],size)
-      if(i%3===0&&!inTown(u-.36,v-.44,.29))
+      gorse(b,[u,h-.094,v],size,terrainHeight)
+      if(i%3===0&&room(u-.36,v-.44,.45))
         thrift(b,[u-.36,terrainHeight(u-.36,v-.44)-.03,v-.44],.54,0xddbc78)
     }
   }

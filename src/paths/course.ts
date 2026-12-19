@@ -1,6 +1,6 @@
 import type { XYZ, XZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
-import { ground } from '../terrain.ts'
+import { terrainHeight } from '../terrain.ts'
 
 /** The walking line is the datum. Join normals meet on a mitre so plank
  * edges, bearing faces and parapets all close at the same corner. */
@@ -91,9 +91,22 @@ export function flight(b: Batch, strip: Strip, wood: boolean) {
     const far = (v: number) => p(z,v,-offset)
     const paint = shade(wood ? 0x77624e : 0x827668,.84 + .22 * b.rng())
     const shadow = shade(paint,.76)
-    slab(b,[near(-w),near(w),far(w),far(-w)], [paint,shadow,shadow,paint],
-      wood ? 0x473b31 : 0x524942,.184)
+    const lip=wood ? 0x473b31 : 0x524942
+    const heel=shade(lip,.65)
+    b.face([near(-w),near(w),far(w),far(-w)], [paint,shadow,shadow,paint])
+    // 每条立板只铺一次，侧板下口沿承重斜梁走，避免相邻台阶的
+    // 竖面与斜梁外皮共面，在低角度镜头里闪烁。
+    for(const side of [-w,w]){
+      b.face([near(side),far(side),p(z,side,-.132),p(a,side,-.132)],[lip,lip,heel,heel])
+    }
     const lead = offset > 0 ? near : far, back = offset > 0 ? far : near
+    const end = offset>0 ? j===0 : j===n-1
+    const drop = end ? .132+Math.abs(offset) : Math.abs(offset)*2
+    b.face([lead(-w),move(lead(-w),-drop),move(lead(w),-drop),lead(w)],[lip,heel,heel,lip])
+    if(offset>0 ? j===n-1 : j===0){
+      const toe=.132-Math.abs(offset)
+      b.face([back(-w),move(back(-w),-toe),move(back(w),-toe),back(w)],heel)
+    }
     const edge = (v: number, fraction: number) => move(along(lead(v),back(v),fraction),.003)
     const worn = w * (.6 + .35 * b.rng())
     b.face([edge(-worn,.01),edge(worn*.86,.01),edge(worn*.68,.077),edge(-worn*.79,.104)],
@@ -106,7 +119,7 @@ export function flight(b: Batch, strip: Strip, wood: boolean) {
 export function flagstones(b: Batch, s: Strip, base = 0x76695a, stairs = true) {
   const { point: p, half: w, rise, run } = s
   if (stairs && Math.abs(rise) > .297 * run) {
-    ribbon(b,s,.103,.56,0x403d38)
+    ribbon(b,s,.132,.53,0x403d38)
     flight(b,s,false)
     return
   }
@@ -131,9 +144,8 @@ export function flagstones(b: Batch, s: Strip, base = 0x76695a, stairs = true) {
   }
 }
 
-/** Quarry blocks only show where the slope actually falls away. Their
- * stepped feet follow the outside of each bend, including the tight turns
- * between the two levels of the salt town. */
+/** 两侧挡墙各自落在实际三角网格上。以半幅路基封住端头，避免
+ * 石坡接栈道或穿过岸线时，顺着纵坡能看见面层下的空腔。 */
 function apron(b: Batch, s:Strip) {
   const n=Math.ceil(s.run/1.03)
   for (let j=0;j<n;j++) {
@@ -141,24 +153,30 @@ function apron(b: Batch, s:Strip) {
     for (const side of [-1,1]) {
       const out=side*(s.half+.032)
       const a=s.point(u,out,-.111), c=s.point(v,out,-.111)
-      const mid=along(a,c,.5)
-      const depth=Math.max(...[a,mid,c].map(([x,y,z])=>y-ground(x,z)))
-      if (depth<.195) continue
-      const back=out-side*.433
-      const block=[a,c,s.point(v,back,-.103),s.point(u,back,-.103)]
-      const h=Math.min(4.6,depth+.48)
-      slab(b,block,0x605549,shade(0x524842,.85+.23*b.rng()),h)
+      let depth=0
+      for(let k=0;k<=4;k++) for(const offset of [0,out*.5,out]){
+        const [x,y,z]=s.point(u+(v-u)*k/4,offset,-.111)
+        depth=Math.max(depth,y-terrainHeight(x,z))
+      }
+      if(depth<.21) continue
+      const block=[a,c,s.point(v,0,-.111),s.point(u,0,-.111)]
+      const h=depth+.31
+      slab(b,block,0x605549,shade(0x584f45,.91+.15*b.rng()),h,true)
       if (h>1.12) {
-        const tone=shade(0x595049,.87+.14*b.rng())
+        const tone=shade(0x675d50,.87+.14*b.rng())
         b.beam(move(a,-.364),move(c,-.364),.115,tone)
       }
     }
   }
 }
 
-export function paved(b: Batch, line: XYZ[], width: number, tint?: number) {
-  for (const s of course(line,width)) {
+export function pavingStrips(b: Batch, strips: Strip[], tint?: number) {
+  for (const s of strips) {
     flagstones(b,s,tint)
     apron(b,s)
   }
+}
+
+export function paved(b: Batch, line: XYZ[], width: number, tint?: number) {
+  pavingStrips(b,course(line,width),tint)
 }

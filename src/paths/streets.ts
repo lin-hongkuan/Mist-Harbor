@@ -2,13 +2,15 @@ import { cells, type XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
 import { ground } from '../terrain.ts'
 import { footpaths as routes } from '../walk.ts'
-import { along, course, move, paved, slab, type Strip } from './course.ts'
+import { along, course, move, paved, pavingStrips, slab, type Strip } from './course.ts'
 
 const iron = 0x3a3935, timber = 0x483831, pipe = 0x4e4437
 
 function wall(b:Batch,s:Strip,side:number,height:number) {
   const n = Math.ceil(s.run/1.35)
-  for (let i=0; i<n; i++) {
+  // 北端给横向巷口留出最后一段。
+  const count=side<0?n-1:n
+  for (let i=0; i<count; i++) {
     const a=side*(s.half-.066), d=side*(s.half-.252)
     const u=i/n, v=(i+.985)/n
     const h=height*(.95+b.rng()*.091)
@@ -38,7 +40,7 @@ function bank(b: Batch) {
   paved(b,north,1.914,0x675d51)
   wall(b,course(south,1.822)[1],1,.263)
   wall(b,course(north,1.953)[0],-1,.174)
-  arch(b,-59.02,2.746,15.063,.487)
+  arch(b,-59.02,2.746,14.76,.487)
 }
 
 function station(b:Batch) {
@@ -112,8 +114,13 @@ export function west(b:Batch) {
   paved(b,routes.c29,1.69)
   paved(b,routes.c31.slice(3),1.71)
   paved(b,routes.c32,1.694)
-  paved(b,routes.c33,1.712)
-  paved(b,routes.c11.slice(1),2.18,0x7d705c)
+  const branch=routes.c33.slice()
+  // 支路先借用桥头平台，在平台内起坡，避开斜穿主路的高边。
+  branch[0]=move(along(branch[0],branch[1],.11),-.038)
+  paved(b,branch,1.712)
+  // 石路与木桥采用同一横截面，弯道两边既不重叠也不留楔形缝。
+  const entry=course([...routes.c11.slice(1),routes.c12[1]],2.22)
+  pavingStrips(b,entry.slice(0,-1),0x7d705c)
   yardGear(b,-36.55,29.626,.312)
   arch(b,-52.888,1.93,25.311,1.923)
 }
@@ -125,8 +132,11 @@ export function ridge(b:Batch) {
     const farShelter=id==='c34'||id==='c35'?-1:undefined
     const nodes=line.slice(nearShelter,farShelter)
     if (id==='c35'||id==='c38') nodes[0]=along(nodes[0],nodes[1],.728)
+    if (id==='c40') nodes[nodes.length-1]=move(nodes[nodes.length-1],-.032)
     paved(b,nodes,1.598,0x746857)
   }
-  paved(b,routes.c14,1.602,0x857864)
+  const lighthouse=routes.c14.slice()
+  lighthouse[lighthouse.length-1]=move(lighthouse[lighthouse.length-1],-.014)
+  paved(b,lighthouse,1.602,0x857864)
   paved(b,routes.c55.slice(0,-3),1.604,0x786b59)
 }
