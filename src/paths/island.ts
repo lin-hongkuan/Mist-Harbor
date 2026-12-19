@@ -3,7 +3,7 @@ import type { XYZ, XZ } from '../atlas.ts'
 import { site } from '../site.ts'
 import { terrainHeight } from '../terrain.ts'
 import { Batch, shade } from '../paint.ts'
-import { course, move, slab, type Strip } from './course.ts'
+import { course, handrails, move, slab, type Strip } from './course.ts'
 import { culvert, overCulvert } from './culvert.ts'
 import { type Paving } from './surface.ts'
 import { shoulders, shorePaths, sharedBlock } from './setts.ts'
@@ -73,13 +73,18 @@ function thoroughfare(bed:RoadBed,r:Road) {
         [-65.78,19.97],plane(p(1,w))],()=>c,(x,z)=>[z-20.2,x+67.54,9])
       continue
     }
+    if(r.id==='R037'&&i===0){
+      // 北岸的车道在桥脚展开，石板只铺到台阶口，避开上层桥基的侧坡。
+      bed.add([plane(p(1,-w)),[-73.7,-10.04],[-70.7,-10.04],[-67.94,-10.4],
+        [-65.96,-11.7],plane(p(0,w)),plane(p(1,w))],()=>c,(x,z)=>[x+68,z+10.6,9])
+      continue
+    }
     // The east and west branches become a pedestrian forecourt where
     // the clock hall steps descend to the north edge of the square.
-    const court=(r.id==='R039'&&x0>-225&&x1<-259) ||
-      (r.id==='R037' && i===0)
+    const court=r.id==='R039'&&x0>-225&&x1<-259
     const cottages=r.id==='R069' && i>=2 && i<7
     const tone=(x:number,z:number)=>{
-      if(court&&r.id==='R039')return 0xa39581
+      if(court)return 0xa39581
       const a=x-x0,b=z-z0, cross=Math.abs(b*ux-a*uz)
       const tread=Math.min(1,cross/w), station=start+a*ux+b*uz
       const facet=.039*Math.sin(station*1.44+tread*.88)+.023*Math.sin(z*2.28-x*.69)
@@ -142,20 +147,24 @@ function flights(b:Batch,r:Road) {
 // 桥台和栈道有独立的设计标高。用完整的平台接住横向来路，
 // 再以纵向梯段回到地形网格，以免石阶侧向切入已有的桥面。
 function approaches(b:Batch) {
+  const flight=(s:Strip)=>{
+    steps(b,s)
+    handrails(b,s,Math.ceil(Math.abs(s.rise)/.181))
+  }
   const landing=(points:XZ[],level:number)=>{
     const top=points.map(([x,z]):XYZ=>[x,level,z])
     const drop=Math.max(...top.map(([x,y,z])=>y-height(x,z)+.15))
     slab(b,top,0x877863,0x635443,drop)
   }
   landing([[-68.25,17.31],[-68.25,17.73],[-66.83,17.73],[-66.83,17.31]],4.394)
-  steps(b,course([[-67.54,4.394,17.73],[-67.54,height(-67.54,20.2)+.073,20.2]],1.42)[0])
+  flight(course([[-67.54,4.394,17.73],[-67.54,height(-67.54,20.2)+.073,20.2]],1.42)[0])
 
   // R084 在 c15 的陆侧斜接，平台与栈道共边。坡顶紧贴步道，
   // 栈道下方不再铺设另一条重复的地面土路。
   const top:XYZ=[44.94,8.188,21.09], end:XYZ=[45.47,height(45.47,23.9)+.12,23.9]
   const slope=course([top,end],1.52)[0]
   landing([plane(slope.point(0,.76)),plane(slope.point(0,-.76)),[44.93,20.604],[43.75,19.165]],top[1])
-  steps(b,slope)
+  flight(slope)
 }
 
 function plaza(cover:Paving,b:Batch) {

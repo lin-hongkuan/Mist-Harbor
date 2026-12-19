@@ -101,6 +101,8 @@ export class Canopy {
         for(let i=0;i<p.count;i++)radius=Math.max(radius,p.getX(i)**2+p.getZ(i)**2)
       }
       const extent=Math.sqrt(radius), point=new T.Vector3()
+      // 镜头检测借用原始种植矩阵。渲染用的 instanceMatrix 每帧都会重排。
+      levels[2].userData.plantings=trees
       levels[2].userData.trunks=trees.map(({center,ground,h,matrix})=>{
         const x=center.x,z=center.z
         const m=matrix.elements

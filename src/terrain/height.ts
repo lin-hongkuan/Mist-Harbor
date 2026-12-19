@@ -157,7 +157,13 @@ export function landHeight(x: number, z: number) {
       roof = Math.min(roof,b.height + 1.83 * Math.max(0,distance-.48))
     }
   }
-  const pavement = backfill(x,z,y)
+  let pavement = backfill(x,z,y)
+  // 北桥台的下坡留在踏步下方，低处的环港路与泵房入口处于同一层。
+  if(x>-76&&x<-63&&z>-16&&z<-7.5){
+    const shoulder=range(x,z,-73.2,-66.5,-12.7,-10.42)
+    const level=3.024+.021*(-x-66.5)
+    pavement=blend(Math.min(pavement,level),pavement,grade(0,2.72,shoulder))
+  }
   if (x>=-69.6 && x<=-64.1 && z>=-9.2 && z<=17.25) return Math.min(pavement,4.22,roof)
   if (x >= 54.08 && x < 69.5 && z >= 20.62 && z <= 32.62) return 3.515
   if (x >= 54.7 && x <= 61.1 && z >= 11.84 && z <= 18.94) return 5.74

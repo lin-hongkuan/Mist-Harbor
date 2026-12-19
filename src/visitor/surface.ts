@@ -1,4 +1,4 @@
-import { Mesh, InstancedMesh, SkinnedMesh, Triangle, Vector3, Matrix4, Ray, type Scene } from 'three'
+import { Box3, Mesh, InstancedMesh, SkinnedMesh, Sphere, Triangle, Vector3, Matrix4, Ray, type Scene } from 'three'
 import { terrainHeight } from '../terrain.ts'
 import { innerLevel } from '../atlas.ts'
 import { lockLift } from '../weather/current.ts'
@@ -9,6 +9,86 @@ const cell=(x:number,z:number)=>Math.floor(x/2)*4096+Math.floor(z/2)
 const stride=2**24
 type Surface={positions:Float32Array,indices:ArrayLike<number>,walkable:boolean}
 const face=new Triangle(), foot=new Vector3(), near=new Vector3()
+
+// 只给镜头用。每株树只记录种植矩阵的引用，枝叶共用近景网格。
+function crownIndex() {
+  type Tree={matrix:Matrix4,mesh:InstancedMesh,clusters:Sphere[],seen:number}
+  const bins=new Map<number,Tree[]>()
+  const chunk=3*12, slope=20, clearance=.13, aperture=.035, offset=.45
+  // 过渡带宽为 (臂长 + 安全余量 - d) * (d + 偏移) / 斜率，取二次式的最大值。
+  const padding=(length:number)=>aperture+(length+clearance+offset)**2/(4*slope)
+  const margin=padding(9)
+  let frame=0
+  function add(mesh:InstancedMesh) {
+    const g=mesh.geometry
+    // 相邻面来自同一根枝条或一簇叶片。仅对靠近视线的小簇测三角形。
+    const clusters:Sphere[]=[], box=new Box3(),ix=g.index!.array
+    for(let i=0;i<ix.length;i+=chunk){
+      box.makeEmpty()
+      for(let j=i;j<Math.min(i+chunk,ix.length);j++)
+        box.expandByPoint(near.fromBufferAttribute(g.attributes.position,ix[j]))
+      clusters.push(box.getBoundingSphere(new Sphere()))
+    }
+    g.computeBoundingBox()
+    for(const {matrix} of mesh.userData.plantings){
+      box.copy(g.boundingBox!).applyMatrix4(matrix).expandByScalar(margin)
+      const tree={matrix,mesh,clusters,seen:0}
+      for(let x=Math.floor(box.min.x/12);x<=Math.floor(box.max.x/12);x++)
+        for(let z=Math.floor(box.min.z/12);z<=Math.floor(box.max.z/12);z++){
+          const key=x*4096+z
+          let list=bins.get(key)
+          if(!list)bins.set(key,list=[])
+          list.push(tree)
+        }
+    }
+  }
+  // 旋转到枝尖前逐渐收臂。离轴间隙越大，允许的镜头距离越长。
+  // 9 米臂长下最大过渡带宽小于 1.25 米，穿过枝间空隙时保留远景。
+  function edge(ray:Ray,a:Vector3,b:Vector3,limit:number) {
+    const gap=ray.distanceSqToSegment(a,b,near)
+    if(gap>margin*margin)return limit
+    const d=near.distanceTo(ray.origin)
+    return Math.min(limit,d-clearance+Math.max(0,Math.sqrt(Math.max(0,gap))-aperture)*slope/(d+offset))
+  }
+  const span=new Box3(), bounds=new Box3(), end=new Vector3()
+  function reach(ray:Ray,limit:number) {
+    frame++
+    span.makeEmpty().expandByPoint(ray.origin).expandByPoint(ray.at(limit,end))
+    const pad=padding(limit)
+    const {a,b,c}=face
+    for(let x=Math.floor(span.min.x/12);x<=Math.floor(span.max.x/12);x++)
+      for(let z=Math.floor(span.min.z/12);z<=Math.floor(span.max.z/12);z++){
+        const list=bins.get(x*4096+z)
+        if(!list)continue
+        for(const tree of list){
+          if(tree.seen===frame)continue
+          tree.seen=frame
+          const {matrix,mesh,clusters}=tree
+          bounds.copy(mesh.geometry.boundingBox!).applyMatrix4(matrix).expandByScalar(pad)
+          if(!bounds.intersectsBox(span)||!ray.intersectsBox(bounds))continue
+          const p=mesh.geometry.attributes.position, ix=mesh.geometry.index!.array
+          const scale=matrix.getMaxScaleOnAxis()
+          for(let j=0;j<clusters.length;j++){
+            const group=clusters[j]
+            near.copy(group.center).applyMatrix4(matrix)
+            const r=group.radius*scale+pad
+            if(ray.distanceSqToPoint(near)>r*r||near.distanceToSquared(ray.origin)>(r+limit)**2)continue
+            for(let i=j*chunk;i<Math.min((j+1)*chunk,ix.length);i+=3){
+              a.fromBufferAttribute(p,ix[i]).applyMatrix4(matrix)
+              b.fromBufferAttribute(p,ix[i+1]).applyMatrix4(matrix)
+              c.fromBufferAttribute(p,ix[i+2]).applyMatrix4(matrix)
+              if(ray.intersectTriangle(a,b,c,false,near))limit=Math.min(limit,near.distanceTo(ray.origin)-clearance)
+              limit=edge(ray,a,b,limit)
+              limit=edge(ray,b,c,limit)
+              limit=edge(ray,c,a,limit)
+            }
+          }
+        }
+      }
+    return limit
+  }
+  return {add,reach}
+}
 
 function inside(x:number,z:number) {
   const {a,b,c}=face
@@ -23,9 +103,11 @@ function inside(x:number,z:number) {
 export function walkingSurface(scene:Scene) {
   const groups:Surface[]=[],bins=new Map<number,number[]>()
   const trunks=new Map<number,number[][]>()
+  const crowns=crownIndex()
   const identity=new Matrix4()
   scene.updateMatrixWorld(true)
   scene.traverse(o=>{
+    if(o instanceof InstancedMesh&&o.userData.plantings)crowns.add(o)
     // The tree draw list changes with the camera. Use the planted positions
     // once so a trunk remains solid even while it is culled.
     for(const tree of o.userData.trunks??[]) {
@@ -158,7 +240,7 @@ export function walkingSurface(scene:Scene) {
       ray.origin.copy(target)
     }
     // 最短臂长仍需留在墙的内侧。过近时上层会隐去旅人。
-    return Math.max(.065,limit)
+    return Math.max(.065,crowns.reach(ray,limit))
   }
   return {floor,support,boom,prepare}
 }

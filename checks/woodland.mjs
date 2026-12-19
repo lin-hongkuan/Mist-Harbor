@@ -114,6 +114,16 @@ assert(count>0)
 assert(Object.values(failures).every(n=>n===0),'存在植被几何或碰撞异常，详见 examples')
 assert(p95<.04,'远景轮廓偏移超过树高 4%')
 
+// 这两处旅人使用默认跟随距离转身时，镜头曾进入树冠。即使实例已按远景
+// 相机重新排列，仍要命中原来的枝叶，且不应把镜头推到背包内。
+for(const [x,z,theta] of [[-457.538462,-88.923077,Math.PI*.75],[-175.181818,164.818182,Math.PI*1.25]]){
+  const target=new Vector3(x,height(x,z)+1.28,z)
+  const lens=new Vector3().setFromSphericalCoords(4.65,1.35,theta).add(target)
+  const reach=visitor.boom(target,lens)
+  assert.ok(reach>2.35&&reach<4.25,'树冠跟随镜头距离异常 '+[x,z,reach])
+  assert.ok(Number.isFinite(visitor.floor(x,z,height(x,z))),'仅枝叶临近，脚下应能通行')
+}
+
 // 查成品网格，覆盖农田、葡萄架、林下草丛和坡石。海岬本身与路基相接，略过原有面。
 const fields=new Scene()
 patches.add(fields,'Understory')

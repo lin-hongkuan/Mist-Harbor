@@ -2,7 +2,7 @@ import { cells, type XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
 import { ground } from '../terrain.ts'
 import { footpaths as routes } from '../walk.ts'
-import { along, course, move, paved, pavingStrips, slab, type Strip } from './course.ts'
+import { along, course, handrails, move, paved, pavingStrips, slab, type Strip } from './course.ts'
 
 const iron = 0x3a3935, timber = 0x483831, pipe = 0x4e4437
 
@@ -41,6 +41,8 @@ function bank(b: Batch) {
   wall(b,course(south,1.822)[1],1,.263)
   wall(b,course(north,1.953)[0],-1,.174)
   arch(b,-59.02,2.746,14.76,.487)
+  const stair=course(north,1.914)[0]
+  handrails(b,stair,Math.ceil(Math.abs(stair.rise)/.147),-1)
 }
 
 function station(b:Batch) {

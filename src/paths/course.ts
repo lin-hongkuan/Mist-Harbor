@@ -46,6 +46,30 @@ export const along = (a: XYZ, b: XYZ, u: number): XYZ => [
   a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u,
 ]
 
+// 把铸铁立柱落在踏板中心。过街的一侧提前两级收口，让出转身的位置。
+export function handrails(b:Batch,s:Strip,n:number,opening=0) {
+  if(n<3)return
+  const iron=0x353e40,band=0x99744e
+  for(const side of [-1,1]){
+    const last=n-1-(side===opening?2:0)
+    const count=Math.max(2,Math.ceil(s.run*last/n/1.13))
+    let prev:XYZ|undefined
+    for(let i=0;i<=count;i++){
+      const u=(Math.round(i*last/count)+.5)/n
+      const at=s.point(u,side*(s.half-.102))
+      b.tube(move(at,-.032),move(at,.078),.079,iron,.068,6)
+      b.tube(move(at,.076),move(at,.921),.037,iron,.028,6)
+      b.tube(move(at,.85),move(at,.884),.046,band,.046,7)
+      b.tube(move(at,.883),move(at,.95),.049,iron,.039,7)
+      if(prev){
+        b.tube(move(prev,.435),move(at,.435),.019,iron,.019,5)
+        b.tube(move(prev,.916),move(at,.916),.036,0x584c3c,.036,7)
+      }
+      prev=at
+    }
+  }
+}
+
 /** Up-facing cap and faces darkening into the joint. No outlines.
  * Cut stone and bridge beams get an underside visible from the water. */
 export function slab(batch: Batch, top: XYZ[], color: number | number[], lip: number,
