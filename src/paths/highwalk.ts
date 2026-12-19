@@ -8,7 +8,7 @@ const tar = 0x332f2b, oak = 0x584534, rope = 0x655542, iron = 0x383432
 
 /** A few long hairlines run with the grain. The inner ends of the planks
  * are silvered with salt. Rain collects along the cliff-side stringer. */
-function decking(b: Batch, s: Strip, landing: boolean) {
+function decking(b: Batch, s: Strip, landing: boolean, tower: boolean) {
   const { point: p, rise, run, half: w } = s
   const steep = Math.abs(rise) > run * .335
   ribbon(b,s,steep ? .132 : .022,.118,tar)
@@ -20,7 +20,7 @@ function decking(b: Batch, s: Strip, landing: boolean) {
     const q = end - .012 / run
     const base = shade(b.rng()<.174 ? 0x756555 : 0x72604e,.89+.19*b.rng())
     // 侧巷接入的两段木板锯齐至同一条边，其余位置保留长短错落的板头。
-    const tip = w - b.rng() * (landing ? 0 : .042), tail = -w + .044 * b.rng()
+    const tip = w - b.rng() * (landing || tower ? 0 : .042), tail = -w + (tower ? 0 : .044) * b.rng()
     const dark = shade(base,.685), pale = shade(base,1.069)
     const corners = [p(start,tail),p(start,tip),p(q,tip),p(q,tail)]
     b.face(corners,[pale,dark,dark,base])
@@ -165,11 +165,11 @@ function seam(b:Batch,s:Strip) {
 function viaduct(b: Batch, strips: Strip[], shortApproach = false) {
   const fork=footpaths.c12.length+footpaths.c19.length-2
   for (const [i,s] of strips.entries()) {
-    decking(b,s,!shortApproach&&(i===fork-1||i===fork))
+    const last = i === strips.length-1
+    decking(b,s,!shortApproach&&(i===fork-1||i===fork),shortApproach?i===0:last)
     for (const side of [-1,1]) stringers(b,s,side)
     if(!shortApproach || i>0) bent(b,s,0,i%3===2)
     if (s.run>4.32) bent(b,s,.52,false)
-    const last = i === strips.length-1
     if (last) bent(b,s,1,false)
     // 往灯塔的坡道斜穿桥端。末柱连同扶手往前一段收，让出右手边的通道。
     if (!shortApproach || i>0) rail(b,s,i,last,last&&!shortApproach?.384:0)
@@ -182,6 +182,18 @@ const width=2.22
 export function cliffEdge() {
   const [,west,east]=course([...footpaths.c19.slice(-3),...footpaths.c13.slice(1,3)],width)
   return [west.point(0,west.half),west.point(1,west.half),east.point(1,east.half)]
+}
+
+// 灯塔下的两个桥段同时接入看守屋、灯塔和 R084 石阶。
+export function towerEdge(side:number) {
+  const [,a,b]=course([...footpaths.c20.slice(-3),...footpaths.c15.slice(1,3)],width)
+  const w=a.half*side
+  return [a.point(0,w),a.point(1,w),b.point(1,w)]
+}
+
+export function towerSlope() {
+  const top:XYZ=[44.94,towerEdge(1)[1][1],21.09]
+  return course([top,[45.47,terrainHeight(45.47,23.9)+.074,23.9]],1.68)[0]
 }
 
 export function highwalk(b: Batch) {

@@ -4,6 +4,7 @@ import { site } from '../site.ts'
 import { terrainHeight } from '../terrain.ts'
 import { Batch, shade } from '../paint.ts'
 import { course, handrails, move, slab, type Strip } from './course.ts'
+import { towerEdge, towerSlope } from './highwalk.ts'
 import { culvert, overCulvert } from './culvert.ts'
 import { type Paving } from './surface.ts'
 import { shoulders, shorePaths, sharedBlock } from './setts.ts'
@@ -224,9 +225,8 @@ function approaches(b:Batch) {
 
   // R084 在 c15 的陆侧斜接，平台与栈道共边。坡顶紧贴步道，
   // 栈道下方不再铺设另一条重复的地面土路。
-  const top:XYZ=[44.94,8.188,21.09], end:XYZ=[45.47,height(45.47,23.9)+.074,23.9]
-  const slope=course([top,end],1.68)[0]
-  landing([plane(slope.point(0,slope.half)),plane(slope.point(0,-slope.half)),[44.93,20.604],[43.75,19.165]],top[1])
+  const [,joint,deckEnd]=towerEdge(1), slope=towerSlope()
+  landing([plane(slope.point(0,slope.half)),plane(slope.point(0,-slope.half)),plane(deckEnd),plane(joint)],joint[1])
   // 东侧路面更低，从水平桥面逐级接到山径的横坡。
   const camber=(height(...plane(slope.point(1,.4)))-height(...plane(slope.point(1,-.4))))/.8
   flight({...slope,point:(t,k=0,h=0)=>slope.point(t,k,h+t*k*Math.min(.21,camber))})

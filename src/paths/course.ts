@@ -46,29 +46,46 @@ export const along = (a: XYZ, b: XYZ, u: number): XYZ => [
   a[0] + (b[0] - a[0]) * u, a[1] + (b[1] - a[1]) * u, a[2] + (b[2] - a[2]) * u,
 ]
 
-// 把铸铁立柱落在踏板中心。过街的一侧提前两级收口，让出转身的位置。
-export function handrails(b:Batch,s:Strip,n:number,opening=0) {
-  if(n<3)return
+function railing(b:Batch,points:XYZ[]) {
   const iron=0x353e40,band=0x99744e
-  for(const side of [-1,1]){
-    const last=n-1-(side===opening?2:0)
-    const count=Math.max(2,Math.ceil(s.run*last/n/1.13))
-    let prev:XYZ|undefined
-    for(let i=0;i<=count;i++){
-      const u=(Math.round(i*last/count)+.5)/n
-      const at=s.point(u,side*(s.half-.102))
-      b.tube(move(at,-.032),move(at,.078),.079,iron,.068,6)
-      b.tube(move(at,.076),move(at,.921),.037,iron,.028,6)
-      b.tube(move(at,.85),move(at,.884),.046,band,.046,7)
-      b.tube(move(at,.883),move(at,.95),.049,iron,.039,7)
-      if(prev){
-        b.tube(move(prev,.435),move(at,.435),.019,iron,.019,5)
-        b.tube(move(prev,.916),move(at,.916),.036,0x584c3c,.036,7)
-      }
-      prev=at
+  let prev:XYZ|undefined
+  for(const at of points){
+    b.tube(move(at,-.032),move(at,.078),.079,iron,.068,6)
+    b.tube(move(at,.076),move(at,.921),.037,iron,.028,6)
+    b.tube(move(at,.85),move(at,.884),.046,band,.046,7)
+    b.tube(move(at,.883),move(at,.95),.049,iron,.039,7)
+    if(prev){
+      b.tube(move(prev,.435),move(at,.435),.019,iron,.019,5)
+      b.tube(move(prev,.916),move(at,.916),.036,0x584c3c,.036,7)
     }
+    prev=at
   }
 }
+
+// 每根立柱落在踏板中心。转折处共用一段斜扶手，不在相邻两级各立一根。
+function posts(s:Strip,n:number,side:number,skip=0) {
+  const last=n-1-skip
+  if(last<0)return []
+  const count=Math.min(last,Math.max(2,Math.ceil(s.run*last/n/1.13)))
+  return Array.from({length:count+1},(_,i)=>{
+    const u=(Math.round(i*last/(count||1))+.5)/n
+    return s.point(u,side*(s.half-.102))
+  })
+}
+
+// 过街的一侧提前两级收口，让出转身的位置。
+export function handrails(b:Batch,s:Strip,n:number,opening=0) {
+  if(n<3)return
+  for(const side of [-1,1])railing(b,posts(s,n,side,side===opening?2:0))
+}
+
+export function flightRails(b:Batch,stairs:Strip[]) {
+  for(const side of [-1,1]){
+    railing(b,stairs.flatMap((s,i)=>posts(s,treadCount(s),side,i+1<stairs.length?1:0)))
+  }
+}
+
+const treadCount=(s:Strip)=>Math.ceil(Math.abs(s.rise)/.147)
 
 /** Up-facing cap and faces darkening into the joint. No outlines.
  * Cut stone and bridge beams get an underside visible from the water. */
@@ -107,7 +124,7 @@ export function ribbon(b: Batch, strip: Strip, drop: number, depth: number, colo
  * centre of each tread on the same grade used to sample the actors. */
 export function flight(b: Batch, strip: Strip, wood: boolean) {
   const { point: p, rise, half: w } = strip
-  const n = Math.ceil(Math.abs(rise) / .147)
+  const n = treadCount(strip)
   for (let j = 0; j < n; j++) {
     const a = j / n, z = (j + 1) / n
     const offset = rise * .5 / n
@@ -161,8 +178,10 @@ export function flagstones(b: Batch, s: Strip, base = 0x76695a, stairs = true) {
       b.face([p(a,split+.005),p(a,w),p(joint,w),p(joint,split+.005)],[c,lip,lip,c])
     } else b.face([p(a,-w),p(a,w),p(joint,w),p(joint,-w)],[c,lip,lip,c])
     if (b.rng() < .24) {
-      const k = (b.rng() - .5) * w, m = a + (joint-a) * .66
-      b.face([p(a,k,.004),p(m,k+.07,.004),p(m,k+.137,.004),p(a,k+.199,.004)], shade(c,.84))
+      // 沿拼缝留窄小凿痕，正面和石板法线一致。
+      const k = (b.rng() - .5) * w, m = a + (joint-a) * .21
+      b.face([p(a,k,.004),p(a,k+.049,.004),p(m,k+.068,.004),p(m,k+.054,.004)],
+        [shade(c,.72),shade(c,.84),shade(c,.98),shade(c,.9)])
     }
     a = d
   }

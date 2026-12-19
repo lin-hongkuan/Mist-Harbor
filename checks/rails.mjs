@@ -7,11 +7,13 @@ const location=p=>'('+p.x.toFixed(3)+', '+p.z.toFixed(3)+')'
 // 共用同一圆心，边缘的六个角须全部落在石面内，不能只看立柱轴线。
 export function checkRails(scene){
   const bases=new Map(),ends=[],stone=new Map()
+  let ridgeBases=0
   const key=(x,z)=>Math.floor(x)*4096+Math.floor(z)
   const face=new Triangle(),{a,b,c}=face
   for(const {name,geometry} of scene.children){
     const door=name.startsWith('Doorsteps · ')
-    if(!door&&!['Salt pans · lower streets','Outer paths · stone flights and culverts'].includes(name))continue
+    const ridge=name==='High path · old salt steps'
+    if(!door&&!ridge&&!['Salt pans · lower streets','Outer paths · stone flights and culverts'].includes(name))continue
     const {index,attributes:{position,normal}}=geometry
     for(let i=0;i<index.count;i+=3){
       const k=index.getX(i+2),ny=normal.getY(k)
@@ -30,7 +32,10 @@ export function checkRails(scene){
       const radius=mm=>Math.abs(a.distanceTo(c)*1000-mm)<.08&&Math.abs(b.distanceTo(c)*1000-mm)<.08
       if(ny<-.999&&radius(door?52:79)){
         const id=c.toArray().join()
-        if(!bases.has(id))bases.set(id,{p:c.clone(),corners:[],door})
+        if(!bases.has(id)){
+          bases.set(id,{p:c.clone(),corners:[],door})
+          if(ridge)ridgeBases++
+        }
         bases.get(id).corners.push(a.clone())
       }
       if(door&&Math.abs(ny)<.98&&(radius(30)||radius(31)))ends.push(c.clone())
@@ -60,6 +65,7 @@ export function checkRails(scene){
   for(const p of loose)for(const q of loose){
     if(p!==q)assert.ok(p.distanceTo(q)>.3,'相邻扶手断开 '+location(p)+' '+location(q))
   }
-  assert.ok(handrails>=210&&bases.size-handrails>=15,'梯段护栏缺失')
-  console.log({railBases:bases.size,handrails,min})
+  assert.ok(handrails>=210&&bases.size-handrails-ridgeBases>=15,'梯段护栏缺失')
+  assert.ok(ridgeBases>=50,'看守屋或灯塔石阶护栏缺失')
+  console.log({railBases:bases.size,handrails,ridgeBases,min})
 }

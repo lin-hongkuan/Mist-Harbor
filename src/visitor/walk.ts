@@ -12,7 +12,7 @@ import { cells } from '../atlas.ts'
 export const arrivals = [
   {name:'渔行街',x:-169,z:85.85,dx:-1,dz:.45},
   {name:'钟楼广场',x:-239.3,z:115.3,dx:.018,dz:1},
-  {name:'鱼市岸街',x:-210,z:79.82,dx:-1,dz:.19},
+  {name:'鱼市岸街',x:-211.85,z:80.172,dx:-1,dz:.19},
   {name:'内港码头',x:-48.1,z:14.1,y:cells.wharf[1],dx:.70,dz:-1,pitch:1.258},
   {name:'双泵房',x:-50.94,z:-11.5,y:3.2,dx:1,dz:-.27},
   {name:'高栈道',x:4.9,z:16.8,y:12.3,dx:1,dz:.17},
