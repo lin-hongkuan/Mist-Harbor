@@ -14,25 +14,40 @@ export function creel(b: Batch, size = .26, lid = false) {
   b.box(0, y + size * .713, 0, size * 1.18, .029, .029, old)
 }
 
-function herring(b: Batch, length: number, silver: number) {
-  const nose: XYZ = [-.519 * length, .033, -.004]
-  const tail: XYZ = [.337 * length, .014, 0]
-  const top: XYZ = [-.171 * length, .061, -.011]
-  const middle: XYZ = [.088 * length, .052, .002]
-  const back: XYZ = [-.208 * length, .015, -.051]
-  const gill: XYZ = [-.373 * length, .023, .032]
-  const belly: XYZ = [-.07 * length, .013, .054]
-  const flank: XYZ = [.166 * length, .014, -.032]
-  b.face([nose, back, top], 0x526869)
-  b.face([back, flank, middle, top], [0x354d51, 0x5a7474, 0x87a09f, 0x688788])
-  b.face([flank, tail, middle], 0x617c7a)
-  b.face([nose, top, gill], 0x8ea09b)
-  b.face([gill, top, middle, belly], [silver, 0xc6c9ad, silver, 0xa2a896])
-  b.face([belly, middle, tail], silver)
-  b.face([gill, belly, tail, flank, back], 0x526563)
-  b.face([[.544 * length, .023, -.049], tail, [.441 * length, .019, .003]], 0x5c716f)
-  b.face([[.441 * length, .019, .003], tail, [.548 * length, .031, .044]], 0x455656)
-  b.face([[-.437 * length, .044, .006], [-.396 * length, .049, .006], [-.409 * length, .041, .021]], 0x243133)
+// 整鱼与案板上的鱼共用同一套截面。平放时露出鱼眼和侧鳍，底部稍微沉入碎冰。
+export function herring(b:Batch, length?:number, silver=0x98b1a6) {
+  const p=(x:number,y:number,z=0):XYZ=>length
+    ? [x*length/.516,.0335+z*.67,-y*.63]
+    : [x,y,z]
+  const section=(x:number,y:number,h:number,w:number):XYZ[]=>[
+    p(x,y+h),p(x,y+.55*h,.81*w),p(x,y-.14*h,w),
+    p(x,y-h),p(x,y-.14*h,-w),p(x,y+.55*h,-.81*w),
+  ]
+  const rings=[section(-.242,-.003,.01,.006),section(-.17,.004,.049,.033),
+    section(-.089,.01,.063,.043),section(.036,.005,.058,.04),
+    section(.136,-.009,.036,.032),section(.201,-.005,.015,.009)]
+  const colours=[0x364c55,0x567775,silver,0xe6d9bb,silver,0x567775]
+  for(let i=1;i<rings.length;i++)for(let j=0;j<6;j++){
+    const k=(j+1)%6, a=rings[i-1], c=rings[i]
+    const m=colours[j], n=colours[k]
+    b.face([a[j],a[k],c[k],c[j]],[m,n,n,m])
+  }
+  b.face(rings[0],0x605340)
+  b.face(rings.at(-1)!,0x486067)
+  const back=p(.183,-.008), fork=p(.237,-.004)
+  b.face([back,p(.264,.067,-.006),fork],0x4d6766)
+  b.face([back,fork,p(.274,-.054,.004)],0x718b85)
+  b.face([p(-.054,.064),p(.012,length?.078:.101,-.005),p(.061,.046)],0x506765)
+  for(const s of length?[1]:[-1,1]){
+    b.face([p(-.118,.004,s*.04),p(-.026,-.041,s*.057),p(-.082,0,s*.046)],0x627f7f)
+    b.face([p(-.158,.032,s*.03),p(-.141,-.001,s*.04),
+      p(-.151,-.032,s*.016),p(-.149,0,s*.038)],0x625650)
+    const eye=(angle:number,r:number,d:number)=>p(-.193+r*Math.cos(angle),.01+r*Math.sin(angle),
+      s*(.027+d+r*Math.cos(angle)*.38))
+    for(const [r,tone,d] of [[.012,0xd9c090,0],[.007,0x182c34,.0013]]) {
+      b.face(Array.from({length:8},(_,i)=>eye(i*Math.PI/4,r,d)),tone)
+    }
+  }
 }
 
 /** Shallow auction trays, braced shipping boxes and loose catches share a
@@ -50,8 +65,8 @@ export function bin(b: Batch, fish = false, height = .312) {
   if (fish) {
     b.box(0, height - .083, 0, .657, .071, .456, 0x676c65)
     for (let j = 0; j < 4; j++) {
-      b.at(.04 - b.rng() * .08, height - .055 + j * .001, -.163 + j * .104,
-        j === 3 ? 3.163 : -.083 + b.rng() * .147, () => herring(b, .464 + b.rng() * .113, j % 2 ? 0xc4c3b0 : 0xb4c2bc))
+      b.at(.025 - b.rng() * .05, height - .055, -.156 + j * .104,
+        j === 3 ? 3.163 : -.03 + b.rng() * .06, () => herring(b, .464 + b.rng() * .113, j % 2 ? 0xb4c5c2 : 0x889f9e))
     }
   }
 }

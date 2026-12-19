@@ -1,10 +1,11 @@
 import { MathUtils, Matrix3, Matrix4, Vector3, type BufferAttribute, type Mesh, type Scene } from 'three'
 import { Batch } from '../paint.ts'
 
-export type Posture = 'listen' | 'offer' | 'sort' | 'bid' | 'sit' | 'mend'
+export type Posture = 'listen' | 'offer' | 'sort' | 'bid' | 'sit' | 'mend' | 'show'
 export type Joint = {start: number, end: number, frame: Matrix4}
 export type Repair = {sleeve: Joint, forearm: Joint, tip: number, thread: number}
-type Resident = {version: number, pose: Posture, torso: number, head: Joint, arm?: [Joint, Joint], repair?: Repair}
+export type Sample = {left: Joint, right: Joint, cargo:number}
+type Resident = {version: number, pose: Posture, torso: number, head: Joint, eyes:number, arm?: [Joint, Joint], repair?: Repair, sample?: Sample}
 
 export class ResidentBatch extends Batch {
   readonly people: Resident[] = []
@@ -32,14 +33,14 @@ function mark(attribute: BufferAttribute, start: number, count: number) {
 }
 
 const ease = MathUtils.smoothstep
-const turn = {listen: .46, offer: .29, sort: .23, bid: .33, sit: .37, mend: .21}
+const turn = {listen: .46, offer: .29, sort: .23, bid: .33, sit: .37, mend: .21, show: .26}
 
 /** 各关节始终从生成时的世界坐标求姿势，跳章或倒放不依赖前一帧。 */
 export function animateResidents(people: Resident[], mesh: Mesh) {
   const position = mesh.geometry.attributes.position as BufferAttribute
   const normal = mesh.geometry.attributes.normal as BufferAttribute
   const rest = position.array as Float32Array
-  const radius = people.some(person => person.arm) ? .85 : people.some(person => person.repair) ? .4 : .18
+  const radius = people.some(person => person.arm) ? .85 : people.some(person => person.repair||person.sample) ? .4 : .18
   mesh.userData.motionRadius = radius
   mesh.userData.residentCount = people.length
   mesh.geometry.boundingSphere!.radius += radius
@@ -92,13 +93,25 @@ export function animateResidents(people: Resident[], mesh: Mesh) {
     }
   }
 
-  const actors = people.map(({version, pose, torso, head, arm, repair}) => {
+  const actors = people.map(({version, pose, torso, head, eyes, arm, repair, sample}) => {
     const neck = new Vector3().setFromMatrixPosition(head.frame)
-    const look = bind(head), shoulder = arm && bind(arm[0]), elbow = arm && bind(arm[1])
+    const turnHead = bind(head), shoulder = arm && bind(arm[0]), elbow = arm && bind(arm[1])
     const mend = repair && bindRepair(repair)
+    const present = sample && [bind(sample.left),bind(sample.right)]
     // 同款衣帽的邻居也有不同的节拍，不消耗街景共用的随机序列。
     const phase = MathUtils.euclideanModulo(neck.x * .73 + neck.z * 1.31 + version * 2.41, 2 * Math.PI)
     const working = pose === 'mend' || pose === 'sort'
+    // 眼线位于颈关节上方 92 毫米。先完成转头，再沿头部的局部竖轴闭眼。
+    const blinkAxis = new Vector3()
+    const look = (pitch:number,yaw:number,rise:number,blink:number) => {
+      const transform=turnHead(pitch,yaw,rise)
+      if(!blink)return
+      blinkAxis.setFromMatrixColumn(transform,1)
+      for(let i=eyes;i<head.end;i+=3){
+        const delta=(neck.y+.092-rest[i+1])*.91*blink
+        v.fromArray(position.array,i).addScaledVector(blinkAxis,delta).toArray(position.array,i)
+      }
+    }
     let lastTime = -1, lastWeight = 0, lastDrop = 0, lastBend = 0
     return (clock: number, eye: Vector3) => {
       const weight = 1 - ease(neck.distanceToSquared(eye), 24 ** 2, 42 ** 2)
@@ -109,7 +122,7 @@ export function animateResidents(people: Resident[], mesh: Mesh) {
       // 保持 BufferAttribute 和 GPU 缓冲不变。法线不参与碰撞。
       if (position.array === rest) position.array = rest.slice()
 
-      // 外衣、领口随吸气略抬，持物的手、膝盖和鞋底始终留在原处。
+      // 外衣、领口随吸气略抬，手与道具的相对位置、膝盖和鞋底保持不变。
       const rise = .005 * weight * Math.sin(clock * (1.42 + .033 * phase) + phase)
       for (let i = torso + 1; i < head.start; i += 3) position.array[i] = rest[i] + rise
       mark(position, torso, head.start - torso)
@@ -120,14 +133,23 @@ export function animateResidents(people: Resident[], mesh: Mesh) {
       const nod = ease(Math.sin(beat * 1.43 + phase), .81, 1)
       const yaw = turn[pose] * glance + .038 * Math.sin(beat * 1.86)
       const pitch = (working ? .175 : pose === 'offer' ? .08 : .012) + .12 * nod + .032 * Math.sin(beat)
+      const moment = MathUtils.euclideanModulo(clock+phase*1.93+.31,3.65+phase*.37)
+      const blink = weight*ease(moment,0,.057)*(1-ease(moment,.082,.187))
       if (mend) {
         const t = MathUtils.euclideanModulo(clock + phase*.83, 3.46 + phase*.082)
         const lift = ease(t,.18,.96) * (1-ease(t,2.15,3.15))
         const draw = ease(t,.63,1.64) * (1-ease(t,1.87,2.77))
         mend(weight*lift, weight*draw)
         const focus = .07+.24*draw+.02*glance - (version%4-1.5)*.166
-        look(weight*(.39-.13*lift+.025*nod),weight*focus,rise)
-      } else look(weight * pitch, weight * yaw, rise)
+        look(weight*(.39-.13*lift+.025*nod),weight*focus,rise,blink)
+      } else if (present) {
+        // 双肘在同一根横轴上，展示鱼获时同步转动，鱼腹与两掌的距离保持不变。
+        const t = MathUtils.euclideanModulo(clock+phase*1.5,4.97+phase*.31)
+        const lift = ease(t,.32,1.23)*(1-ease(t,2.41,3.76))
+        const angle = weight*(-.46*lift-.034*lift*Math.sin(t*4))
+        for(const elbow of present)elbow(angle)
+        look(weight*(.31-.25*lift+.04*nod),weight*(.7*yaw-(version%4-1.5)*.166),rise,blink)
+      } else look(weight * pitch, weight * yaw, rise,blink)
 
       if (shoulder && elbow) {
         // 叫价时先抬臂、再伸肘，略作停顿后收回。默认回放速度下每 7 至 10 秒一次。

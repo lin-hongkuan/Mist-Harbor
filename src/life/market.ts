@@ -66,7 +66,7 @@ export function fishHall(b: Batch, p: Parcel) {
             else b.at(0, .861, .085, .02, () => creel(b, .261, x > 5))
           })
         }
-        b.at(-3.341, 0, .774, 3.43, () => resident(b, side > 0 ? 3 : 7, 'sort'))
+        b.at(-3.341, 0, .774, 3.43, () => resident(b, side > 0 ? 3 : 7, 'show'))
         b.at(2.862, 0, .944, Math.PI - .096, () => resident(b, side > 0 ? 6 : 11, 'offer'))
         b.at(7.3, 0, .82, -.02, () => bin(b, false, .384))
         b.at(-7.41, 0, .797, .181, () => creel(b, .264))

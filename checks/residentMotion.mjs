@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import {createHash} from 'node:crypto'
-import {Scene, Vector3} from 'three'
+import {Scene, Triangle, Vector3} from 'three'
 import {createLife} from '../src/life.ts'
 import {createWaterfront} from '../src/waterfront.ts'
 import {animateResidents, ResidentBatch} from '../src/life/residentMotion.ts'
@@ -9,7 +9,7 @@ import {resident} from '../src/life/residents.ts'
 // 同一批次包含左右手竞价者、同装束不同位置的听者、持物者和坐客。
 const batch = new ResidentBatch()
 const poses = [[2,'bid'],[9,'bid'],[4,'listen'],[4,'listen'],[6,'offer'],[3,'sort'],[7,'sit'],
-  [2,'mend'],[4,'mend'],[8,'mend']]
+  [2,'mend'],[4,'mend'],[8,'mend'],[7,'show'],[3,'show']]
 const eye = new Vector3(-197,8,94), far = new Vector3(0,80,0)
 const repairFrames = new Map()
 batch.at(-197,6.5,94,1.1,()=>poses.forEach(([version,pose],i)=>{
@@ -29,12 +29,62 @@ assert.equal(position.array,fixed)
 assert.equal(position.version,0)
 assert.equal(batch.people.length,poses.length)
 
+// 选取每个手掌离鱼腹最近的顶点和鱼腹三角形，追踪同一对接触面。
+function palmGap({start,end},{cargo,right}) {
+  const {index} = mesh.geometry
+  const tri=new Triangle(), point=new Vector3(), near=new Vector3()
+  let best=Infinity, pick, face
+  const read=(data,i)=>{
+    tri.a.fromArray(data,3*index.getX(i))
+    tri.b.fromArray(data,3*index.getX(i+1))
+    tri.c.fromArray(data,3*index.getX(i+2))
+  }
+  for(let i=0;i<index.count;i+=3){
+    const base=3*index.getX(i)
+    if(base<cargo||base>=right.end)continue
+    read(fixed,i)
+    for(let j=start;j<Math.min(end,cargo);j+=3){
+      point.fromArray(fixed,j)
+      const d=point.distanceTo(tri.closestPointToPoint(point,near))
+      if(d<best){best=d;pick=j;face=i}
+    }
+  }
+  assert.ok(best<.003,'手掌未托住鱼腹')
+  return data=>{
+    read(data,face)
+    point.fromArray(data,pick)
+    const d=point.distanceTo(tri.closestPointToPoint(point,near))
+    assert.ok(Math.abs(best-d)<.00005,'抬肘时手掌离开鱼腹')
+    return d
+  }
+}
+
+// 从同一只眼中寻找上下两个近乎竖直的点，避免点头被算作闭眼。
+function blinkSample({eyes,head}) {
+  let width=Infinity,a,b
+  for(let i=eyes;i<head.end;i+=3)for(let j=i+3;j<head.end;j+=3){
+    if(Math.abs(fixed[i+1]-fixed[j+1])<.009)continue
+    const lateral=Math.hypot(fixed[i]-fixed[j],fixed[i+2]-fixed[j+2])
+    if(lateral<width){width=lateral;a=i;b=j}
+  }
+  assert.ok(width<.004,'缺少眼睑')
+  return {a,b,closed:0,open:0}
+}
+
 const moving = new Uint8Array(fixed.length), joints = [], repairs = []
-for (const {torso,head,arm,repair,pose,version} of batch.people) {
+const lids=new Map(), blinks=batch.people.map(blinkSample), holds=[]
+for (const {torso,head,eyes,arm,repair,sample,pose,version} of batch.people) {
   assert.equal(!!arm,pose==='bid')
   assert.equal(!!repair,pose==='mend')
+  assert.equal(!!sample,pose==='show')
+  lids.set(head,eyes)
   moving.fill(1,torso,head.end)
   joints.push(head)
+  if(sample)for(const joint of [sample.left,sample.right]){
+    holds.push(palmGap(joint,sample))
+    moving.fill(1,joint.start,joint.end)
+    joints.push(joint)
+  }
   if (repair) {
     const {sleeve,forearm,thread} = repair
     joints.push(sleeve,forearm)
@@ -49,7 +99,7 @@ for (const {torso,head,arm,repair,pose,version} of batch.people) {
   joints.push(...arm)
 }
 const samples = [], peaks = new Map(), v = new Vector3(), w = new Vector3()
-let error = 0, headDifference = 0
+let error = 0, headDifference = 0, maxGripGap=0
 // 默认速度下十二秒。逐顶点核对静止部分，比较关节内的距离和法线长度。
 for (let tick=0; tick<=360; tick++) {
   update(tick/150,eye)
@@ -66,9 +116,15 @@ for (let tick=0; tick<=360; tick++) {
       peaks.set(joint,Math.max(peaks.get(joint)??0,drift))
       const before = v.fromArray(fixed,i).distanceTo(w.fromArray(fixed,start))
       const after = v.fromArray(p,i).distanceTo(w.fromArray(p,start))
-      error = Math.max(error,Math.abs(before-after))
+      if(i<(lids.get(joint)??end))error = Math.max(error,Math.abs(before-after))
       assert.ok(Math.abs(v.fromArray(normal.array,i).length()/32767-1)<.0001)
     }
+  }
+  for(const measure of holds)maxGripGap=Math.max(maxGripGap,measure(p))
+  for(const blink of blinks){
+    const gap=v.fromArray(p,blink.a).distanceTo(w.fromArray(p,blink.b))
+    if(gap<.0045)blink.closed++
+    if(gap>.0085)blink.open++
   }
   for (const job of repairs) {
     const {tip,thread,inverse} = job
@@ -91,9 +147,14 @@ for (let tick=0; tick<=360; tick++) {
 }
 assert.ok(error<.00005,'关节内拉伸')
 assert.ok(headDifference>.005,'相邻听者同步')
-for (const {head,arm} of batch.people) {
+for(const {closed,open} of blinks)assert.ok(closed>=2&&open>320,'眨眼节拍异常')
+assert.equal(holds.length,4)
+for (const {head,arm,sample} of batch.people) {
   assert.ok(peaks.get(head)>.02 && peaks.get(head)<.18)
   if (arm) assert.ok(peaks.get(arm[1])>.5 && peaks.get(arm[1])<mesh.userData.motionRadius)
+  if(sample)for(const hand of [sample.left,sample.right]){
+    assert.ok(peaks.get(hand)>.086&&peaks.get(hand)<.4,'鱼获未举起或超出裁剪余量')
+  }
 }
 assert.equal(repairs.length,3)
 for (const {forearm,low,high,reach,short,long} of repairs) {
@@ -144,4 +205,4 @@ for (const near of [new Vector3(-128,4,29),new Vector3(-258,5,-87)]) {
   docks.workers(.31,far)
   for(const [i,m] of quay.entries())assert.deepEqual(m.geometry.attributes.position.array,originalQuay[i])
 }
-console.log('街景居民', {town:residents(rows),dock:residents(quay),frames:samples.length,maxDrift:Math.max(...peaks.values()),error})
+console.log('街景居民', {town:residents(rows),dock:residents(quay),frames:samples.length,maxDrift:Math.max(...peaks.values()),error,maxGripGap})

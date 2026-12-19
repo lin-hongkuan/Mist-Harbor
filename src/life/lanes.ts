@@ -65,7 +65,7 @@ function fishmonger(b:Batch) {
   ledge(b,3.254,1.256)
   b.at(-1.131,0,.581,-.35,()=>barrel(b,.82))
   b.at(-1.131,.824,.581,-.19,()=>bin(b,true,.153))
-  b.at(.444,0,.747,-.36,()=>resident(b,3,'sort'))
+  b.at(.444,0,.747,-.36,()=>resident(b,3,'show'))
   b.at(-.304,0,.862,.15,()=>{
     barrel(b,.683)
     b.at(0,.683,0,.024,()=>bin(b,true,.242))
