@@ -8,6 +8,7 @@ import {models, part} from '../src/assets.ts'
 import {ensemble} from '../src/ensemble.ts'
 import {install} from '../src/equipment.ts'
 import {townsfolk} from '../src/life/townsfolk.ts'
+import {createVisitor} from '../src/visitor/model.ts'
 import {townSurface} from './townSurface.mjs'
 
 const replay=parseReplay(sampleBundle()), stage=staging(replay)
@@ -88,7 +89,7 @@ assert.ok(strokes>0&&grip<.025,'技师手指脱离轮缘')
 console.log(strokes,'次手轮采样，最近指关节与轮缘距离最大为',(grip*100).toFixed(2),'厘米。')
 
 // 对照台阶、引桥和室内踏面。跑步可腾空，落脚不能穿地。
-const soles=meshes.map(m=>{
+function bottom(m){
   const points=m.geometry.attributes.position,indices=[],seen=new Set()
   for(let i=0;i<points.count;i++){
     if(points.getY(i)>=.001)continue
@@ -98,7 +99,8 @@ const soles=meshes.map(m=>{
   }
   assert.ok(indices.length)
   return indices
-})
+}
+const soles=meshes.map(bottom)
 const world=new Vector3()
 let maxSink=0, turns=0, frames=0
 for(const ev of replay.events)for(const m of ev.movements.filter(m=>m.mode==='walk')){
@@ -214,3 +216,36 @@ assert.ok(byName.has('Town · fishRow / 8'))
 for (const {name,n,min,max} of stats)assert.ok(n>0&&max<2&&min>-4,name+' 双手承托异常')
 assert.equal(stats.length,18)
 console.log(byName.size,'位镇民和两名剧情人物双手与货物接触检查通过。')
+
+// 以四组不同步高、踏面深度和帧间隔重走直梯和斜梯。渲染帧率不影响这里的时间步长。
+let stepHeight
+const visitor=createVisitor(new Scene(),assets,(x,z)=>stepHeight(x,z))
+const skin=visitor.body.getObjectByProperty('isSkinnedMesh',true)
+const pelvis=part(visitor.body,'Pelvis')
+const shoe=bottom(skin)
+let peak=0, errors=0, stepFrames=0
+for(const [fps,height,depth,tilt] of [[60,.17,.36,0],[47,.145,.41,0],[53,.161,.39,.21],[72,.14,.37,-.19]]){
+  for(const dir of [-1,1]){
+    stepHeight=(x,z)=>8+dir*height*Math.floor((z+x*tilt)/depth)
+    let last
+    for(let j=0;j<5*fps;j++){
+      const z=1.8*j/fps
+      visitor.body.position.set(0,stepHeight(0,z),z)
+      visitor.pose('Walk',z/1.3632%1,1/fps,j===0)
+      visitor.body.updateMatrixWorld(true)
+      let gap=Infinity
+      for(const k of shoe){
+        skin.getVertexPosition(k,world).applyMatrix4(skin.matrixWorld)
+        gap=Math.min(gap,world.y-stepHeight(world.x,world.z))
+      }
+      if(!(gap>-.002&&gap<.035))errors++
+      const y=pelvis.getWorldPosition(world).y
+      if(last!==undefined)peak=Math.max(peak,Math.abs(y-last))
+      last=y
+      stepFrames++
+    }
+  }
+}
+assert.equal(errors,0,'旅人台阶接触异常')
+assert.ok(peak<.11,'旅人在台阶上重心突变')
+console.log(stepFrames,'次旅人上、下楼采样通过，骨盆每帧最大高度变化',(peak*100).toFixed(2),'厘米。')

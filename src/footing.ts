@@ -2,13 +2,9 @@ import { Quaternion, SkinnedMesh, Vector3, type Object3D } from 'three'
 import { part } from './assets.ts'
 import type { WalkingSurface } from './visitor/surface.ts'
 
-// 在骨架空间中求解，保留 GLB 的步幅、摆腿、踮脚和两段腿长。
-// 只旋转踝关节的目标轨迹，坡度不传给躯干、药箱或角色定位点。
-export function footing(body:Object3D,support?:WalkingSurface['support']) {
-  const pelvis=part(body,'Pelvis')
-  const origin=new Vector3()
+// 剧情人物和旅人都使用网格的绑定姿态。脚跟和鞋尖分别受不同骨骼控制。
+export function shoeSoles(body:Object3D) {
   const mesh=body.getObjectByProperty('isSkinnedMesh',true) as SkinnedMesh
-  // 鞋底轮廓来自网格的绑定姿态。脚跟和鞋尖分别受不同骨骼控制。
   const sole=new Map<Object3D,Vector3[]>()
   const {position,skinIndex}=mesh.geometry.attributes
   for (let i=0;i<position.count;i++) {
@@ -19,6 +15,15 @@ export function footing(body:Object3D,support?:WalkingSurface['support']) {
     if(!samples.some(q=>p.equals(q)))samples.push(p)
     sole.set(joint,samples)
   }
+  return sole
+}
+
+// 在骨架空间中求解，保留 GLB 的步幅、摆腿、踮脚和两段腿长。
+// 只旋转踝关节的目标轨迹，坡度不传给躯干、药箱或角色定位点。
+export function footing(body:Object3D,support?:WalkingSurface['support']) {
+  const pelvis=part(body,'Pelvis')
+  const origin=new Vector3()
+  const sole=shoeSoles(body)
   const legs=['L','R'].map(side=>{
     const thigh=part(body,'Thigh'+side),shin=part(body,'Shin'+side),foot=part(body,'Foot'+side)
     const toe=part(foot,'Toe'+side), up=new Vector3(), probe=new Vector3()

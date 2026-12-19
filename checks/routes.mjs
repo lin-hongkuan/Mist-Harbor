@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import {BoxGeometry,Mesh,Scene,Vector3} from 'three'
 import {terrainHeight} from '../src/terrain.ts'
 import {townSurface} from './townSurface.mjs'
+import {checkEntrances} from './entrances.mjs'
 import {walkingSurface} from '../src/visitor/surface.ts'
 import {arrivals} from '../src/visitor/walk.ts'
 import {site} from '../src/site.ts'
@@ -72,3 +73,4 @@ assert(trial.boom(new Vector3(-10,4.28,.72),new Vector3(-10,4.28,3))<.26)
 assert(trial.boom(new Vector3(-10,4.28,0),new Vector3(-10,4.28,-3))<.82)
 console.log(site.roads.length,'条道路，',Object.keys(footpaths).length,'条步道，',arrivals.length,'处落点，',samples,'次通行采样')
 assert.deepEqual(failures,[])
+checkEntrances(surface)

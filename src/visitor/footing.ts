@@ -1,5 +1,6 @@
 import { MathUtils, Quaternion, Vector3, type Group, type Object3D } from 'three'
 import { part } from '../assets.ts'
+import { shoeSoles } from '../footing.ts'
 import type { WalkingSurface } from './surface.ts'
 
 const {clamp,damp}=MathUtils
@@ -7,6 +8,7 @@ const up=new Vector3(0,1,0)
 
 // 在绑定姿势记录鞋底，之后直接跟随脚骨。坡面修正只作用于旅人自己的骨架。
 export function footing(body:Group,rig:Object3D,support:WalkingSurface['support']) {
+  const outline=shoeSoles(rig), edge=new Vector3()
   const legs=['L','R'].map(side=>{
     const hip=part(rig,'Thigh'+side),knee=part(rig,'Shin'+side),ankle=part(rig,'Foot'+side)
     const tip=part(rig,'Toe'+side)
@@ -16,7 +18,8 @@ export function footing(body:Group,rig:Object3D,support:WalkingSurface['support'
       p.z+=z
       return joint.worldToLocal(p)
     }
-    return {hip,knee,ankle,tip,heel:sole(-.075),arch:sole(.036),ball:sole(.107),toe:sole(.193,tip),
+    const pads=[ankle,tip].flatMap(bone=>(outline.get(bone)??[]).map(point=>({bone,point,offset:new Vector3()})))
+    return {hip,knee,ankle,tip,pads,heel:sole(-.075),arch:sole(.036),ball:sole(.107),toe:sole(.193,tip),
       a:new Vector3(),b:new Vector3(),c:new Vector3(),rotation:new Quaternion(),lift:0}
   })
   const heel=new Vector3(),arch=new Vector3(),ball=new Vector3(),toe=new Vector3()
@@ -70,11 +73,16 @@ export function footing(body:Group,rig:Object3D,support:WalkingSurface['support'
       }
       rotation.premultiply(turn)
       // 支撑脚贴地，摆动脚保留原片段里抬脚、蹬地的高度。
-      const contact=Math.max(ground,Math.min(heel.y,arch.y,ball.y,toe.y))
-      from.copy(arch)
-      for(const p of [heel,arch,ball,toe])p.sub(c).applyQuaternion(turn).add(c)
-      const crossRise=side*from.sub(arch).dot(axis)
-      leg.lift=Math.max(rear-heel.y,instep-arch.y,middle-ball.y,front-toe.y)+contact-crossRise
+      let air=Infinity, required=-Infinity
+      // 斜着跨台阶时，鞋底外沿可能比中心线提前碰到下一级台阶。
+      for(const {bone,point,offset} of leg.pads){
+        edge.copy(point).applyMatrix4(bone.matrixWorld)
+        air=Math.min(air,edge.y-ground)
+        offset.copy(edge).sub(c).applyQuaternion(turn)
+        edge.copy(offset).add(c)
+        required=Math.max(required,ground+sample(edge)-edge.y)
+      }
+      leg.lift=Number.isFinite(required)?required+Math.max(0,air):0
       const span=a.distanceTo(b)+b.distanceTo(c)
       const vertical=Math.sqrt(Math.max(0,span*span-(a.x-c.x)**2-(a.z-c.z)**2))
       reach=Math.min(reach,c.y+leg.lift+vertical-a.y)
@@ -82,15 +90,27 @@ export function footing(body:Group,rig:Object3D,support:WalkingSurface['support'
     // 下台阶时以支撑腿可及的高度带动骨盆，上台阶时先屈膝再伸展。
     const desired=ground+Math.max(-.2,reach)
     level=reset||!Number.isFinite(level)?desired:damp(level,desired,26,dt)
-    const shift=clamp(Math.min(level-ground,reach+.045),-.2,.13)
+    const shift=clamp(level-ground,-.25,.18)
     rig.position.y=shift/body.scale.y
     rig.updateMatrixWorld(true)
-    for(const {hip,knee,ankle,a,b,c,rotation,lift} of legs) {
+    for(const {hip,knee,ankle,a,b,c,rotation,lift,pads} of legs) {
       const thigh=a.distanceTo(b),shin=b.distanceTo(c)
       a.y+=shift
       b.y+=shift
       c.y+=lift
       direction.subVectors(c,a)
+      // 下楼时重心还在上一级，脚踝可能需要退回几厘米才能够到。
+      // 收短步幅后重新确认鞋跟没有被带回上一级台阶内部。
+      if(direction.length()>thigh+shin-.00001){
+        c.copy(a).add(direction.setLength(thigh+shin-.00001))
+        let rise=0
+        for(const {offset} of pads){
+          edge.copy(offset).add(c)
+          rise=Math.max(rise,ground+sample(edge)-edge.y)
+        }
+        c.y+=rise
+        direction.subVectors(c,a)
+      }
       const d=clamp(direction.length(),Math.abs(thigh-shin)+.001,thigh+shin-.00001)
       direction.normalize()
       const along=(thigh*thigh-shin*shin+d*d)/(2*d)

@@ -99,12 +99,22 @@ function stairs(b:Batch,s:Strip,rail=0,ramp=false,curb=false) {
 
 /** The town hall has three bays, served by a single broad stair. It lands
  * at the level of the square across the road, not on the steep road crown. */
-function civicStair(b:Batch,p:Parcel) {
+function civicStair(b:Batch,p:Parcel,scene:Scene) {
   const y=ground(p.x,p.z)+.086, yaw=Math.PI-p.yaw
   const porch=(p.depth-.272)*.5+1.1
   const first=porch+1.076, last=11.953
   const landing=terrainHeight(p.x+Math.sin(yaw)*last,p.z+Math.cos(yaw)*last)+.066
   const drop=y-landing,n=Math.ceil(drop/.171),d=(last-first)/n,r=drop/n
+  // portico 的石基在建筑批次中，只挡人、不承重。碰撞索引读取完整几何，
+  // 只补齐三孔门下的支撑面，绘制范围留空，外观与阴影仍由原石基负责。
+  const support=new Batch()
+  support.at(p.x,y,p.z,yaw,()=>{
+    const inside=porch-1.1
+    support.face([[-4.3,0,inside],[-4.3,0,porch],[4.3,0,porch],[4.3,0,inside]],0x706353)
+  })
+  const floor=support.mesh('Doorsteps · town hall portico')
+  floor.geometry.setDrawRange(0,0)
+  scene.add(floor)
   b.at(p.x,y,p.z,yaw,()=>{
     b.box(0,-.517,(first+porch)*.5,8.65,1.034,first-porch,0x8d7d67)
     for (let j=0;j<n;j++) {
@@ -152,12 +162,14 @@ function mouths(b:Batch,d:Door,i:number) {
     stairs(b,walk[1],-1)
     stairs(b,walk[2],-1)
   } else if(i===9) {
-    const line=course([at,[west,store,lane+.59],[west,store,lane-.59],[west,3.431,31.281]],1.18)
+    // c29 斜穿梯脚，末级稍向下延伸，让西侧也搭在石路上。
+    const line=course([at,[west,store,lane+.59],[west,store,lane-.59],[west,3.39,31.065]],1.18)
     stairs(b,line[0],0,true)
     stairs(b,line[1])
     stairs(b,line[2],1)
   } else {
-    const walk=course([at,[-37.784,lower,40.783],[-42.31,lower,40.903],[-45.03,store,lane],[west+.59,store,lane]],1.18)
+    // 旧盐仓后檐伸出墙面，石廊内移，让贴近栏杆的行人也能通过。
+    const walk=course([at,[-37.736,lower,40.91],[-42.31,lower,41.023],[-45.03,store,lane],[west+.59,store,lane]],1.18)
     for(const [j,s] of walk.entries())stairs(b,s,j?1:0)
   }
 }
@@ -187,7 +199,7 @@ export function doorsteps(scene:Scene) {
     let b=batches.get(key)
     if(!b){b=new Batch(381+index);batches.set(key,b)}
     if(index<11){mouths(b,d,index);continue}
-    if(p.kind==='townhall'){civicStair(b,p);continue}
+    if(p.kind==='townhall'){civicStair(b,p,scene);continue}
     const q=street(d)
     if(!clear(d,q))continue
     const [x,,z]=d.at
