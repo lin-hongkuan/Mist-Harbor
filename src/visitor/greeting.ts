@@ -45,7 +45,8 @@ export function greeting(body:Object3D,rig:Object3D) {
     const nod=smoothstep(time,.14,.46)*(1-smoothstep(time,.46,.84))
     head.rotateY(look*focus).rotateZ(-.167*nod)
     const t=Math.min(time,sprint)
-    const weight=smoothstep(t,.045,.62)*(1-smoothstep(t,1.08,duration))
+    // 冲刺时只停下挥手节奏。收手继续按原时间淡出，避免在招呼结束时突然落臂。
+    const weight=smoothstep(t,.045,.62)*(1-smoothstep(time,1.08,duration))
       *(1-smoothstep(time-sprint,0,.38))
     if(!weight)return
     // 肘部带动前臂，手腕略滞后，第二次摆动减弱后松手。

@@ -37,11 +37,16 @@ function bank(b: Batch) {
   paved(b,routes.c01.slice(1,5),1.82,0x706353)
   const south=routes.c02.slice(5,8), north=routes.c02.slice(11,-1)
   paved(b,south,1.739,0x675d51)
-  paved(b,north,1.914,0x675d51)
+  // 北端转向泵房的石坪先接齐整幅梯脚，再向东转弯。
+  // 若踏步也跟着斜接，西侧末两级和栏杆会伸进船厂路。
+  const stair=course(north.slice(0,2),1.914)[0]
+  const [,turn,exit]=course(north,1.914)
+  const landing:Strip={...turn,point:(t,side=0,h=0)=>
+    along(stair.point(1,side,h),turn.point(1,side,h),t)}
+  pavingStrips(b,[stair,landing,exit],0x675d51)
   wall(b,course(south,1.822)[1],1,.263)
-  wall(b,course(north,1.953)[0],-1,.174)
+  wall(b,course(north.slice(0,2),1.953)[0],-1,.174)
   arch(b,-59.02,2.746,14.76,.487)
-  const stair=course(north,1.914)[0]
   handrails(b,stair,Math.ceil(Math.abs(stair.rise)/.147),-1)
 }
 

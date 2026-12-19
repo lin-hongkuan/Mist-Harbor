@@ -1,5 +1,8 @@
 import assert from 'node:assert/strict'
+import {mkdir} from 'node:fs/promises'
+import {join} from 'node:path'
 import {chromium} from 'playwright-core'
+import {arrivals} from '../src/visitor/walk.ts'
 
 // 按 27 英寸 QHD 桌面 100% 缩放检查。另一档视口留出浏览器工具栏和任务栏。
 const screen={width:2560,height:1440}
@@ -86,6 +89,34 @@ try{
   assert.equal(running.time,0)
   assert.deepEqual(running.cargo,first.cargo)
   console.log('旅人已招呼镇民，并在故事暂停时步行和跑步。')
+  // 按菜单换点，核对实际出生位置。若立柱、街树或高差占住落点，
+  // 即使 place 自动平移到可用位置，也应把原始问题报出来。
+  const shots=process.env.QHD_SHOTS
+  if(shots)await mkdir(shots,{recursive:true})
+  for(let j=1;j<=arrivals.length;j++){
+    const i=j%arrivals.length,{x,z}=arrivals[i]
+    await page.locator('#travel').click()
+    const menu=page.locator('#popover button')
+    assert.equal(await menu.count(),arrivals.length)
+    const item=menu.nth(i),label=(await item.innerText()).trim()
+    await item.click()
+    await page.waitForFunction(label=>{
+      const {camera,queue}=window.harbor.world
+      return camera.label===label&&queue.available()
+    },label)
+    const here=await film()
+    assert.ok(here.visible&&here.mode==='walk',label+' 镜头遮挡旅人')
+    assert.ok(Math.hypot(here.pose[0]-x,here.pose[2]-z)<.001,label+' 落脚点已偏移')
+    await dimensions(1440)
+    if(shots)await page.screenshot({path:join(shots,i+'.jpg'),quality:97})
+    await page.keyboard.down('w')
+    await page.waitForFunction(([x,z])=>{
+      const {position}=window.harbor.world.walk.body
+      return Math.hypot(position.x-x,position.z-z)>.32
+    },[x,z])
+    await page.keyboard.up('w')
+    console.log(label,'换点和起步通过。')
+  }
   await press('m')
   await page.waitForFunction(()=>document.querySelector('.mapCanvas img')?.naturalWidth>0)
   await press('Escape')

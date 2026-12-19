@@ -122,6 +122,9 @@ function steps(b:Batch,{point:p,half:w,rise}:Strip) {
 function flights(b:Batch,r:Road) {
   if(r.kind==='main')return
   const width=Math.min(2.43,r.width*.82)
+  // R074 横接 R073，R083 从 R082 分出。将交会处的半级高差
+  // 埋进路床，使上行首级和支路铺面齐平，再逐级接回正常标高。
+  const fork=r.id==='R073'?4:r.id==='R083'?1:-1
   for(let i=1;i<r.points.length;i++) {
     if(sharedBlock(r.id,i-1)||(r.id==='R084'&&i===1))continue
     const a=r.points[i-1], c=r.points[i]
@@ -137,8 +140,17 @@ function flights(b:Batch,r:Road) {
     for(let j=1;j<=n;j++) {
       const end=at(j)
       const slope=Math.abs(end[1]-start[1])/dt
-      if(slope>.34 && slope<.72 && !overCulvert(r,i,(j-1)*dt,j*dt))
-        steps(b,course([start,end],width)[0])
+      if(slope>.34 && slope<.72 && !overCulvert(r,i,(j-1)*dt,j*dt)){
+        // 前后梯段共用角平分线，踏步沿弯道逐级收放。
+        // 两段独立平切会让内弯重叠两级、外弯露出较低的路床。
+        const line=[j===1&&i-1===fork?move(start,-.12):start,
+          j===n&&i===fork?move(end,-.12):end]
+        const before=j===1&&i>1?r.points[i-2]:undefined
+        const after=j===n?r.points[i+1]:undefined
+        if(before)line.unshift([before[0],0,before[1]])
+        if(after)line.push([after[0],0,after[1]])
+        steps(b,course(line,width)[before?1:0])
+      }
       start=end
     }
   }
@@ -147,24 +159,29 @@ function flights(b:Batch,r:Road) {
 // 桥台和栈道有独立的设计标高。用完整的平台接住横向来路，
 // 再以纵向梯段回到地形网格，以免石阶侧向切入已有的桥面。
 function approaches(b:Batch) {
-  const flight=(s:Strip)=>{
+  const flight=(s:Strip,opening=0)=>{
     steps(b,s)
-    handrails(b,s,Math.ceil(Math.abs(s.rise)/.181))
+    handrails(b,s,Math.ceil(Math.abs(s.rise)/.181),opening)
   }
   const landing=(points:XZ[],level:number)=>{
     const top=points.map(([x,z]):XYZ=>[x,level,z])
     const drop=Math.max(...top.map(([x,y,z])=>y-height(x,z)+.15))
     slab(b,top,0x877863,0x635443,drop)
   }
-  landing([[-68.25,17.31],[-68.25,17.73],[-66.83,17.73],[-66.83,17.31]],4.394)
-  flight(course([[-67.54,4.394,17.73],[-67.54,height(-67.54,20.2)+.073,20.2]],1.42)[0])
+  // 南桥头往西拐，末级靠街的一侧提前收住扶手。
+  const south=course([[-67.54,4.394,17.73],[-67.54,height(-67.54,20.2)+.073,20.2]],1.69)[0]
+  const west=plane(south.point(0,south.half)),east=plane(south.point(0,-south.half))
+  landing([[west[0],17.31],west,east,[east[0],17.31]],4.394)
+  flight(south,1)
 
   // R084 在 c15 的陆侧斜接，平台与栈道共边。坡顶紧贴步道，
   // 栈道下方不再铺设另一条重复的地面土路。
-  const top:XYZ=[44.94,8.188,21.09], end:XYZ=[45.47,height(45.47,23.9)+.12,23.9]
-  const slope=course([top,end],1.52)[0]
-  landing([plane(slope.point(0,.76)),plane(slope.point(0,-.76)),[44.93,20.604],[43.75,19.165]],top[1])
-  flight(slope)
+  const top:XYZ=[44.94,8.188,21.09], end:XYZ=[45.47,height(45.47,23.9)+.074,23.9]
+  const slope=course([top,end],1.68)[0]
+  landing([plane(slope.point(0,slope.half)),plane(slope.point(0,-slope.half)),[44.93,20.604],[43.75,19.165]],top[1])
+  // 东侧路面更低，从水平桥面逐级接到山径的横坡。
+  const camber=(height(...plane(slope.point(1,.4)))-height(...plane(slope.point(1,-.4))))/.8
+  flight({...slope,point:(t,k=0,h=0)=>slope.point(t,k,h+t*k*Math.min(.21,camber))})
 }
 
 function plaza(cover:Paving,b:Batch) {

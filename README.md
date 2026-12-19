@@ -41,9 +41,9 @@ npm run dev
 ## 复核
 
 - `npm run check` 校验回放、空间和声音，再运行以下两组城镇与人物检查。推送到主分支时，发布流程也会运行这条命令。
-- `npm run check:town` 按实际地形与建筑碰撞复查坡度、街路、步道、入口和植被，包含树冠遮挡镜头的复现场景。
-- `npm run check:actors` 检查正放与倒放时的骨骼姿势、握轮和托箱、落座、楼梯落脚及旅人与镇民的招呼动作。
-- `npm run build` 后运行 `npm run check:qhd`，用离线 Chrome 和 SwiftShader 模拟 2560 × 1440、100% 缩放的桌面，检查原生画布、游玩、海图和返回电影。窗口模式为浏览器工具栏与任务栏预留 144 像素。可通过 `CHROME_PATH` 指定 Chrome 路径。
+- `npm run check:town` 沿 51 条街路的中线与左右两侧往返，横穿弯道，复测 36 条步道和 276 个入口。另检查植被占道、树冠遮挡、远近切换时的轮廓偏移和镜头微动时的闪烁。
+- `npm run check:actors` 检查正放与倒放时的骨骼姿势、握轮和托箱、落座、楼梯落脚，以及旅人起停、走跑切换、反向转身和行进中招呼镇民的动作。
+- `npm run build` 后运行 `npm run check:qhd`，用离线 Chrome 和 SwiftShader 模拟 2560 × 1440、100% 缩放的桌面，检查原生画布、招呼镇民、9 个落脚点换点和起步、海图和返回电影。窗口模式为浏览器工具栏与任务栏预留 144 像素。可通过 `CHROME_PATH` 指定 Chrome 路径，设置 `QHD_SHOTS` 可将各落脚点的截图保存到指定目录。
 - `npm run check:ui` 使用离线 Chrome 和 SwiftShader 复查阅读、章节、事件与小屏布局，截图在 `.work/presentation/index.html`。
 - `npm run check:startup` 用离线 Chrome 软件渲染核验启动、重复窗口和手动恢复。
 - [制作与验收记录](REPORT.md)列出本版的视觉设计、验证范围及限制。

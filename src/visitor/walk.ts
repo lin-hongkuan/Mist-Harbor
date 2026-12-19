@@ -36,7 +36,7 @@ export function createWalk(scene:Scene,assets:Models) {
   const orbit=new Spherical(4.65,1.35,0)
   const at=body.position, target=new Vector3(), eye=new Vector3(), next=new Vector3()
   let ready=false, phase=0, stride=0, length=orbit.radius
-  let blocked=false,reset=true
+  let blocked=false,reset=true,turnRate=0
   const stick={x:0,y:0}
 
   function place(x:number,z:number,y?:number) {
@@ -55,7 +55,7 @@ export function createWalk(scene:Scene,assets:Models) {
       walk.nearby=undefined
       blocked=false
       reset=true
-      stride=phase=0
+      stride=phase=turnRate=0
       body.rotation.y=orbit.theta+Math.PI
       return true
     }
@@ -92,9 +92,13 @@ export function createWalk(scene:Scene,assets:Models) {
     orbit.theta+=dt*1.97*sign('KeyQ','KeyE')
     const u=sign('KeyD','KeyA')+stick.x, v=sign('KeyS','KeyW')+stick.y
     const sprint=keys.has('ShiftLeft')||keys.has('ShiftRight')||Math.hypot(stick.x,stick.y)>.9
-    const d=(sprint?4.52:1.94)*dt/Math.max(1,Math.hypot(u,v))
     const c=Math.cos(orbit.theta),s=Math.sin(orbit.theta)
-    const dx=(u*c+v*s)*d, dz=(v*c-u*s)*d
+    const xDir=u*c+v*s,zDir=v*c-u*s,input=Math.hypot(u,v)
+    // 身后换向时先迈短步，仍从第一帧起沿按键方向移动，侧移不减速。
+    const facing=input?(xDir*Math.sin(body.rotation.y)+zDir*Math.cos(body.rotation.y))/input:0
+    const step=1-.55*MathUtils.smoothstep(-facing,0,1)
+    const d=(sprint?4.52:1.94)*step*dt/Math.max(1,input)
+    const dx=xDir*d, dz=zDir*d
     const distance=Math.hypot(dx,dz)
     const steps=Math.ceil(distance/.084)
     const x0=at.x,z0=at.z
@@ -115,12 +119,16 @@ export function createWalk(scene:Scene,assets:Models) {
       const yaw=Math.atan2(at.x-x0,at.z-z0)
       const angle=yaw-body.rotation.y
       const delta=Math.atan2(Math.sin(angle),Math.cos(angle))
-      body.rotation.y+=clamp(delta*(1-Math.exp(-19*dt)),-14*dt,14*dt)
+      // 换向时逐步加快转身。反打时不带入原方向的角速度，松键立即停。
+      const limit=Math.min(14,Math.max(0,Math.sign(delta)*turnRate)+200*dt)
+      turnRate=clamp(delta*(1-Math.exp(-19*dt))/dt,-limit,limit)
+      body.rotation.y+=turnRate*dt
       // 步幅是按缩放后的鞋底后移距离测出的。贴墙侧滑时按实际移速选步态。
       const running=sprint&&moved>2.7*dt
       stride=(stride+moved/(running?2.3808:1.3632))%1
       pose(running?'Run':'Walk',stride*(running?.7:1),dt,reset,realDt)
     } else {
+      turnRate=0
       pose('Idle',phase,dt,reset,realDt)
     }
     reset=false

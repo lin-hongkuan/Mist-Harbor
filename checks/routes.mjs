@@ -7,6 +7,7 @@ import {walkingSurface} from '../src/visitor/surface.ts'
 import {arrivals} from '../src/visitor/walk.ts'
 import {site} from '../src/site.ts'
 import {footpaths} from '../src/walk.ts'
+import {course} from '../src/paths/course.ts'
 
 const surface=await townSurface()
 
@@ -47,6 +48,20 @@ for(const road of site.roads){
   if(road.id==='R039')points.splice(7,0,[-239.86,0,126])
   if(road.id==='R084')points[0][1]=8.2
   both(road.id,points)
+  // 两侧各偏移 40 厘米，沿同一横截面连续转弯。再逐个横穿折点，
+  // 检出内弯叠级、外弯缺口和提前拐进通道的栏杆。
+  const strips=course(points,road.width)
+  const edges=[-.4,.4].map(side=>{
+    const line=strips.map(s=>s.point(0,side))
+    line.push(strips.at(-1).point(1,side))
+    for(const [j,p] of line.entries()){
+      if(j===0&&(road.id==='R036'||road.id==='R084'))continue
+      p[1]=terrainHeight(p[0],p[2])+(j&&j<line.length-1?.25:0)
+    }
+    both(road.id+' 侧线 '+side,line)
+    return line
+  })
+  for(let j=1;j<points.length-1;j++)both(road.id+' 横穿 '+j,[edges[0][j],edges[1][j]])
 }
 // 电台前的上、下两条路线必须能在同一块石坪会合，再进入后街。
 both('南桥头至后街',[[-67.54,4.4,17.4],[-67.54,0,20.65],[-67.8,0,23.55],

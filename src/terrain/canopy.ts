@@ -3,7 +3,8 @@ import { Batch, shade } from '../paint.ts'
 import type { XYZ } from '../atlas.ts'
 import { roots, specimen, type Habit } from './botany.ts'
 
-type Sapling = { center:T.Vector3, ground:number, h:number, matrix:T.Matrix4, tint:T.Color }
+type Sapling = { center:T.Vector3, ground:number, h:number, matrix:T.Matrix4, tint:T.Color, detail?:number, size?:number }
+const thresholds=[.036,.139,.438]
 
 /** At chart scale most individual branches are smaller than a pixel.
  * A lobed crest over a darker skirt holds the crown and its windward
@@ -13,7 +14,8 @@ function silhouette(b:Batch,habit:Habit,source:T.BufferGeometry) {
   // 远景沿同一株树的外轮廓取样，保留被风吹偏的树梢和最长侧枝。
   const p=source.attributes.position, dye=source.attributes.color
   const low:XYZ=[.045,broad?.34:pine?.47:.2,0]
-  const n=broad?11:9, top:XYZ=[0,0,0]
+  // 雪松冠幅窄，七个方向即可覆盖外圈，同时限制远景面数。
+  const n=broad?11:habit==='cedar'?7:9, top:XYZ=[0,0,0]
   const tint=new T.Color()
   let total=0
   for(let i=0;i<p.count;i++) {
@@ -140,17 +142,27 @@ export class Canopy {
       const focal=camera.projectionMatrix.elements[5]
       for(const {trees,levels} of stands){
         for(const mesh of levels)mesh.count=0
-        for(const {center,h,matrix,tint} of trees) {
+        for(const tree of trees) {
+          const {center,h,matrix,tint}=tree
           const d=center.distanceTo(camera.position)
           if(d>52) {
             sphere.set(center,h*.93)
             if(!frustum.intersectsSphere(sphere)){
               sphere.center.y*=-1
-              if(!frustum.intersectsSphere(sphere))continue
+              if(!frustum.intersectsSphere(sphere)){
+                tree.detail=undefined
+                continue
+              }
             }
           }
           const size=h*focal/d
-          const mesh=levels[size>.438 ? 2 : size>.139 ? 1 : size>.036 ? 0 : 3]
+          let detail=size>thresholds[2]?2:size>thresholds[1]?1:size>thresholds[0]?0:-1
+          // 降档距离不变。升回相邻档时多靠近约 3%，避免跟随镜头微动反复切换。
+          // 换落点、切镜或大幅变焦时直接取新档，不继承远处镜头的轮廓。
+          if(tree.detail===detail-1 && size<thresholds[detail]*1.03 && size<(tree.size??0)*1.04)detail--
+          tree.detail=detail
+          tree.size=size
+          const mesh=levels[detail<0?3:detail]
           mesh.setMatrixAt(mesh.count,matrix)
           mesh.setColorAt(mesh.count,tint)
           mesh.count++

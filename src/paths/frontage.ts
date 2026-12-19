@@ -140,7 +140,7 @@ function civicStair(b:Batch,p:Parcel,scene:Scene) {
         b.tube([x,h-.17,z],[x,h+.947,z],.027,0x403933,.023,5)
       }
       b.tube([x,.938,first],[x,.938-drop,last],.034,0x493e33,.034,6)
-      const base:XYZ=[side*4.244,-drop,last-.241]
+      const base:XYZ=[side*4.244,-drop,last-.367]
       b.box(base[0],base[1]-.07,base[2],.47,1.524,.561,0x73624f)
       b.box(base[0],base[1]+.699,base[2],.534,.071,.618,0x998773)
     }
@@ -153,7 +153,7 @@ function mouths(b:Batch,d:Door,i:number) {
   const reach=i===5?1.49:i===6?.43:.62
   const start:XYZ=[at[0]+u*reach,at[1],at[2]+v*reach]
   if(i<8){
-    const end:XYZ=i===4?level(-62.39,29.1):i===5?level(-51.48,29.87):
+    const end:XYZ=i===4?level(-62.39,29.1):i===5?level(-51.30,30.34):
       i===6?[-47.64,3.151,30.49]:level(-69.4,28.04)
     const line=course([at,start,end],i===5?1.13:1.31)
     stairs(b,line[0],0,true)

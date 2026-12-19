@@ -147,9 +147,11 @@ export function createVisitor(scene:Scene,assets:Models,support:WalkingSurface['
   rig.body.traverse(o=>{if(o instanceof Bone)bones.push(o)})
   const joints=bones.map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),
     start:b.position.clone(),rotation:b.quaternion.clone(),rawP:b.position.clone(),rawQ:b.quaternion.clone()}))
-  let last='',elapsed=0
+  let moving=false,elapsed=0,runMix=0
   function pose(gait:'Idle'|'Walk'|'Run',phase:number,dt:number,reset:boolean,realDt=dt) {
-    const change=last!==gait
+    const wasMoving=moving
+    moving=gait!=='Idle'
+    const change=moving!==wasMoving
     if(change||reset)elapsed=reset?.16:0
     for(const {b,p,q,start,rotation,rawP,rawQ} of joints){
       if(change&&!reset){
@@ -159,9 +161,18 @@ export function createVisitor(scene:Scene,assets:Models,support:WalkingSurface['
       b.position.copy(rawP)
       b.quaternion.copy(rawQ)
     }
-    // The passenger's idle bends over a child. Use the rig's upright,
-    // unoccupied stance so the visitor can look out across the harbour.
-    rig.animate(gait==='Idle'?'Idle_skipper':gait,phase)
+    // 旅人空手站立，使用船长直立的待机姿势。切换走跑时两段动画按同一
+    // 步幅进度继续播放，避免把脚或手冻结在按下 Shift 那一帧的位置上。
+    if(!moving)rig.animate('Idle_skipper',phase)
+    else{
+      const run=gait==='Run'
+      runMix=change||reset?Number(run):MathUtils.clamp(runMix+(run?dt:-dt)/.18,0,1)
+      if(runMix===Number(run))rig.animate(gait,phase)
+      else{
+        const stride=run?phase/.7:phase
+        rig.animate('Walk',stride,0,{name:'Run',t:stride*.7,weight:MathUtils.smoothstep(runMix,0,1)})
+      }
+    }
     elapsed+=dt
     const weight=MathUtils.smoothstep(elapsed,0,gait==='Idle'?.16:.12)
     for(const {b,p,q,start,rotation,rawP,rawQ} of joints){
@@ -174,7 +185,6 @@ export function createVisitor(scene:Scene,assets:Models,support:WalkingSurface['
       p.copy(b.position)
       q.copy(b.quaternion)
     }
-    last=gait
     // 招呼只叠加到当前帧，不写回步态切换的缓存。
     if(reset)hello.reset()
     else hello.apply(realDt,gait==='Run')
