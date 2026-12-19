@@ -261,6 +261,7 @@ for(let i=-6;i<=6;i++){
 function syncWalkLayout(){
   const walking=world.camera.mode==='walk'
   if(walking===main.classList.contains('walking'))return
+  if(!walking)world.walk.stopGreeting()
   rememberScroll()
   closeMenu()
   walkMenu.close()
@@ -398,7 +399,7 @@ function draw(dt:number) {
 function nextFrame(now:number) {
   if (!ready||document.hidden)return
   const active=player.playing&&!player.seeking
-  const ambient=world.camera.resting&&!active
+  const ambient=world.camera.resting&&!active&&!world.walk.greeting
   // A paused, untouched traveller needs no recurring shadow or mirror
   // draws. After movement allow the camera boom and feet to settle.
   if(world.camera.mode==='walk'&&(!ambient||dirty))settleUntil=now+550
@@ -695,6 +696,7 @@ function bind() {
   click('greet',()=>{
     const person=world.walk.nearby
     if(!person||world.camera.mode!=='walk')return
+    world.walk.greet()
     const box=el('remark')
     box.querySelector('b')!.textContent=person.name+' · '+person.trade
     box.querySelector('span')!.textContent=person.words

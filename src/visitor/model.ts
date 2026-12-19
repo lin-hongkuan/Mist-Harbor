@@ -3,6 +3,7 @@ import { part, type Models } from '../assets.ts'
 import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
 import { footing } from './footing.ts'
+import { greeting } from './greeting.ts'
 import type { WalkingSurface } from './surface.ts'
 
 const leather=0x67402b, edge=0x412b26, brass=0xd39c54, canvas=0x596959, wool=0x973c32
@@ -135,6 +136,7 @@ export function createVisitor(scene:Scene,assets:Models,support:WalkingSurface['
   }
   attach('Head',cap)
   attach('Chest',satchel)
+  const hello=greeting(body,rig.body)
   body.scale.setScalar(.96)
   const plant=footing(body,rig.body,support)
   body.visible=false
@@ -146,7 +148,7 @@ export function createVisitor(scene:Scene,assets:Models,support:WalkingSurface['
   const joints=bones.map(b=>({b,p:b.position.clone(),q:b.quaternion.clone(),
     start:b.position.clone(),rotation:b.quaternion.clone(),rawP:b.position.clone(),rawQ:b.quaternion.clone()}))
   let last='',elapsed=0
-  function pose(gait:'Idle'|'Walk'|'Run',phase:number,dt:number,reset:boolean) {
+  function pose(gait:'Idle'|'Walk'|'Run',phase:number,dt:number,reset:boolean,realDt=dt) {
     const change=last!==gait
     if(change||reset)elapsed=reset?.16:0
     for(const {b,p,q,start,rotation,rawP,rawQ} of joints){
@@ -173,7 +175,10 @@ export function createVisitor(scene:Scene,assets:Models,support:WalkingSurface['
       q.copy(b.quaternion)
     }
     last=gait
+    // 招呼只叠加到当前帧，不写回步态切换的缓存。
+    if(reset)hello.reset()
+    else hello.apply(realDt,gait==='Run')
     plant(dt,reset)
   }
-  return {body,pose}
+  return {body,pose,hello}
 }

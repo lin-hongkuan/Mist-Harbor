@@ -57,8 +57,24 @@ try{
   const first=await film()
   const residents=await page.evaluate(()=>window.harbor.world.scene.children.filter(o=>/^Town · \w+ \/ \d+$/.test(o.name)).length)
   assert.equal(residents,31)
+  await page.evaluate(()=>{
+    const {walk}=window.harbor.world,hand=walk.body.getObjectByName('HandR')
+    const point=walk.body.position.clone()
+    const height=()=>hand.getWorldPosition(point).y-walk.body.position.y
+    const rest=height()
+    let started=false,high=0
+    function sample(){
+      started||=walk.greeting
+      high=Math.max(high,height()-rest)
+      if(started&&!walk.greeting)window.greetHeight=high
+      else requestAnimationFrame(sample)
+    }
+    requestAnimationFrame(sample)
+  })
   await press('t')
   await page.locator('#remark').waitFor()
+  await page.waitForFunction(()=>window.greetHeight!==undefined)
+  assert.ok(await page.evaluate(()=>window.greetHeight>.5),'实际绘制没有抬手')
   await page.keyboard.down('w')
   await page.waitForFunction(x=>window.harbor.world.walk.body.position.x<x-.2,first.pose[0])
   const walking=await film()

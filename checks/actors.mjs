@@ -9,6 +9,7 @@ import {ensemble} from '../src/ensemble.ts'
 import {install} from '../src/equipment.ts'
 import {townsfolk} from '../src/life/townsfolk.ts'
 import {createVisitor} from '../src/visitor/model.ts'
+import {createWalk} from '../src/visitor/walk.ts'
 import {townSurface} from './townSurface.mjs'
 
 const replay=parseReplay(sampleBundle()), stage=staging(replay)
@@ -216,6 +217,49 @@ assert.ok(byName.has('Town · fishRow / 8'))
 for (const {name,n,min,max} of stats)assert.ok(n>0&&max<2&&min>-4,name+' 双手承托异常')
 assert.equal(stats.length,18)
 console.log(byName.size,'位镇民和两名剧情人物双手与货物接触检查通过。')
+
+// 片尾的两对镇民曾经在岸街重叠。回放和倒放都要留出肩宽与货物的位置。
+const groups=['auctions / 1','auctions / 2','promenade / 4','promenade / 5']
+  .map(name=>town.getObjectByName('Town · '+name))
+eye.set(-211,9,81)
+let spacing=Infinity
+for(let n=0;n<=160;n++){
+  update(40.4+Math.min(n,160-n)*.05,eye)
+  for(let i=0;i<4;i+=2){
+    const a=groups[i],b=groups[i+1]
+    assert.ok(a.visible&&b.visible)
+    spacing=Math.min(spacing,a.position.distanceTo(b.position))
+  }
+}
+assert.ok(spacing>.94,'岸街镇民穿过彼此')
+
+// 保持电影定格，只有旅人和被招呼的镇民按交互时间活动。
+const walk=createWalk(new Scene(),assets),keys=new Set()
+assert.ok(walk.arrive(0))
+function tick(dt){
+  const view=walk.update(dt,keys)
+  walk.nearby=update(0,view.eye,walk.body.position,walk.reply)
+}
+tick(0)
+assert.equal(walk.nearby?.index,8)
+const speaker=town.getObjectByName('Town · fishRow / 8')
+const head=part(speaker,'Head'),before=head.quaternion.clone().normalize(),nearby=speaker.position.clone()
+const turned=()=>head.quaternion.clone().normalize().angleTo(before)
+const wrist=()=>walk.body.worldToLocal(part(walk.body,'HandR').getWorldPosition(new Vector3())).y
+const rest=wrist()
+walk.greet()
+for(let i=0;i<6;i++){tick(.1);walk.greet()}
+assert.ok(walk.greeting&&wrist()>rest+.58)
+assert.ok(turned()>.13,'镇民没有回应')
+assert.ok(speaker.position.distanceTo(nearby)<1e-6,'定格时镇民移动')
+for(let i=0;i<12;i++)tick(.1)
+assert.ok(!walk.greeting&&Math.abs(wrist()-rest)<.04)
+assert.ok(turned()<1e-5,'镇民点头未恢复')
+walk.greet()
+tick(2)
+assert.ok(walk.greeting&&wrist()>rest+.58&&turned()>.10,'低帧率漏掉招呼')
+assert.ok(walk.arrive(1)&&!walk.greeting&&!walk.nearby)
+console.log('旅人抬手、镇民点头、连续按键和换地点复位通过。')
 
 // 以四组不同步高、踏面深度和帧间隔重走直梯和斜梯。渲染帧率不影响这里的时间步长。
 let stepHeight

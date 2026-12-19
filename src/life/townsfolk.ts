@@ -46,10 +46,10 @@ type Routine=[route:keyof typeof circuits,role:keyof typeof coats,dye:number,sca
 const shifts:Routine[]=[
   ['auctions','inlet_guard',0xa85b36,1.04,1.16,.10,'catch'],
   ['auctions','dispatcher',0x3a7477,.96,1.28,.30],
-  ['auctions','father',0x865545,1,1.03,.69,'pack'],
+  ['auctions','father',0x865545,1,1.03,.74,'pack'],
   ['auctions','skipper',0x61745c,.96,1.25,.84],
   ['promenade','skipper',0x404e69,1.01,1.3,.185],
-  ['promenade','father',0x346762,.94,1.12,.372,'catch'],
+  ['promenade','father',0x346762,.94,1.12,.412,'catch'],
   ['promenade','engineer',0x7a4330,.93,1.02,.766],
   ['promenade','dispatcher',0xa77335,.94,1.25,.924,'pack'],
   ['fishRow','dispatcher',0x994834,.943,1.18,.006,'pack'],
@@ -152,7 +152,8 @@ const talk=en?{
   farms:['西坡村民','过了这道弯，就能看见村子和海在一块儿了。'],
   wall:['石匠','这一带坡陡。靠着石墙走，风小些。'],
 }
-export type Local={index:number,name:string,trade:string,words:string}
+export type Local={index:number,name:string,trade:string,words:string,position:Vector3}
+type Reply={index:number,elapsed:number}
 
 /** Unregistered extras only. Random access, pausing and reverse playback
  * reproduce the same exact stride, carrying pose and gaze at every time. */
@@ -180,12 +181,12 @@ export function townsfolk(scene:Scene,assets:Models) {
     const [trade,words]=load==='catch'?(en?['Fishmonger','These herring are still dripping seawater. Coming through!']:['鱼贩','这筐鲱鱼还带着海水呢，借过，借过。']):
       load==='apples'?(en?['Apple grower','Fresh off the west slope. Mind the top layer, they bruise easily.']:['果农','西坡刚摘的苹果。上面这层可碰不得。']):
       load==='pack'?(en?['Courier','I’ve got to get this bundle there before the shop opens.']:['送货人','小店开门前，得先把这捆货送到。']):talk[lane]
-    const local={index,name:neighbours[index],trade,words}
+    const local:Local={index,name:neighbours[index],trade,words,position:body.position}
     const {pose,plant}=localGait(actor,mesh,!!load)
     // 跟随广场石板和普通街道路面的铺装厚度，鞋底横跨石板间的窄缝。
     const lift=lane==='square'?.044:.049
     const inward=lane==='promenade'||lane==='western'?1:-1
-    return (time:number,eye:Vector3,guest?:Vector3)=>{
+    return (time:number,eye:Vector3,guest?:Vector3,reply?:Reply)=>{
       const clock=time*5+phase*duration
       const p=sample(clock)
       const dx=eye.x-p.x,dz=eye.z-p.z
@@ -219,6 +220,16 @@ export function townsfolk(scene:Scene,assets:Models) {
           look=MathUtils.lerp(look,.54*Math.sin(facing),greet)
           nod+=.057*greet*Math.sin(beat*2)
         }
+        // 与旅人共用手势时间。抱着货物的人只转头，不松开货箱。
+        if(reply?.index===index){
+          const {elapsed}=reply
+          const ease=MathUtils.smoothstep
+          const attention=ease(elapsed,.12,.41)*(1-ease(elapsed,.91,1.4))*(1-ease(d,3.3,5.2))
+          const turn=Math.atan2(z-guest.z,guest.x-x)-p.yaw
+          look=MathUtils.lerp(look,.81*Math.sin(turn),attention)
+          const bow=ease(elapsed,.32,.61)*(1-ease(elapsed,.61,.99))
+          nod+=attention*(.055-.224*bow)
+        }
       }
       body.position.set(x,x===p.x&&z===p.z?h:terrainHeight(x,z)+lift,z)
       body.rotation.y=p.yaw
@@ -235,10 +246,10 @@ export function townsfolk(scene:Scene,assets:Models) {
       mesh.castShadow=range<60*60
     }
   })
-  return (time:number,eye:Vector3,guest?:Vector3)=>{
+  return (time:number,eye:Vector3,guest?:Vector3,reply?:Reply)=>{
     closest=undefined
     rangeToGuest=3.6
-    for(const update of cast)update(time,eye,guest)
+    for(const update of cast)update(time,eye,guest,reply)
     return closest as Local|undefined
   }
 }

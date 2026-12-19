@@ -24,7 +24,7 @@ const {clamp,damp}=MathUtils
 const up=new Vector3(0,1,0)
 export function createWalk(scene:Scene,assets:Models) {
   const surface=walkingSurface(scene)
-  const {body,pose}=createVisitor(scene,assets,surface.support)
+  const {body,pose,hello}=createVisitor(scene,assets,surface.support)
   const shadow=new Mesh(new PlaneGeometry(1.12,.86).rotateX(-Math.PI/2),new ShaderMaterial({
     transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
     vertexShader:'varying vec2 st;void main(){st=uv*2.-1.;gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}',
@@ -51,6 +51,8 @@ export function createWalk(scene:Scene,assets:Models) {
       target.copy(at)
       target.y+=1.28
       ready=true
+      hello.reset()
+      walk.nearby=undefined
       blocked=false
       reset=true
       stride=phase=0
@@ -77,9 +79,9 @@ export function createWalk(scene:Scene,assets:Models) {
     at.set(x,height,z)
     return true
   }
-  function update(dt:number,keys:Set<string>) {
+  function update(realDt:number,keys:Set<string>) {
     if(!ready)arrive(0)
-    dt=clamp(dt,0,.085)
+    const dt=clamp(realDt,0,.085)
     const sign=(a:string,b:string)=>Number(keys.has(a))-Number(keys.has(b))
     orbit.theta+=dt*1.97*sign('KeyQ','KeyE')
     const u=sign('KeyD','KeyA')+stick.x, v=sign('KeyS','KeyW')+stick.y
@@ -111,9 +113,9 @@ export function createWalk(scene:Scene,assets:Models) {
       // 步幅是按缩放后的鞋底后移距离测出的。贴墙侧滑时按实际移速选步态。
       const running=sprint&&moved>2.7*dt
       stride=(stride+moved/(running?2.3808:1.3632))%1
-      pose(running?'Run':'Walk',stride*(running?.7:1),dt,reset)
+      pose(running?'Run':'Walk',stride*(running?.7:1),dt,reset,realDt)
     } else {
-      pose('Idle',phase,dt,reset)
+      pose('Idle',phase,dt,reset,realDt)
     }
     reset=false
     target.set(at.x,damp(target.y,at.y+1.28,16,dt),at.z)
@@ -143,7 +145,15 @@ export function createWalk(scene:Scene,assets:Models) {
     length=orbit.radius
     place(x,z,y)
   }
-  return {body,update,turn,zoom,arrive,place,viewpoint,restoreView,stick,prepare:surface.prepare,
+  let recipient=-1
+  function greet() {
+    const person=walk.nearby
+    if(person&&hello.start(person.position))recipient=person.index
+  }
+  const walk={body,update,turn,zoom,arrive,place,viewpoint,restoreView,stick,prepare:surface.prepare,
+    greet,stopGreeting:hello.reset,get greeting(){return hello.active},
+    get reply(){return hello.active?{index:recipient,elapsed:hello.elapsed}:undefined},
     support:surface.support,nearby:undefined as Local|undefined,get blocked(){return blocked}}
+  return walk
 }
 export type Walk=ReturnType<typeof createWalk>

@@ -197,7 +197,7 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
       if(p)occupants[i].copy(p)
       else occupants[i].set(0,-100,0)
     }
-    walk.nearby=residents(frame.time,camera.view.position,camera.mode==='walk'?walk.body.position:undefined)
+    walk.nearby=residents(frame.time,camera.view.position,camera.mode==='walk'?walk.body.position:undefined,walk.reply)
     trees(camera.view)
     paths(camera.view)
     buildings.update(camera.view,camera.target,frame,film)

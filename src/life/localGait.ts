@@ -50,7 +50,8 @@ export function localGait({body,animate}:Actor,mesh:SkinnedMesh,loaded:boolean) 
       mesh.getVertexPosition(i,point).applyMatrix4(mesh.matrixWorld)
       low=Math.min(low,point.y-terrainHeight(point.x,point.z)-lift)
     }
-    return MathUtils.clamp(-low,-.12,.12)
+    // 鱼行街弯道的横坡在脚尖处可高出角色原点约 14 厘米。
+    return MathUtils.clamp(-low,-.12,.15)
   }
   return {pose,plant}
 }
