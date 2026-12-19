@@ -1,7 +1,7 @@
+import { Matrix4 } from 'three'
 import type { XYZ } from '../atlas.ts'
 import { Batch, shade } from '../paint.ts'
-
-type Posture = 'listen' | 'offer' | 'sort' | 'bid' | 'sit' | 'mend'
+import { ResidentBatch, type Joint, type Posture } from './residentMotion.ts'
 
 // The cloth shapes are cut from irregular sections, including the jaw and the
 // crown of the cap. The silhouettes are scenery, with no replay identity.
@@ -40,6 +40,10 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
   const hip = seated ? .546 : .516 * h
   const shoulder = hip + .304 * h - lean * .39
   const broad = .193 + .012 * (version % 3)
+  const joint = (start: number, pivot: XYZ): Joint => ({
+    start, end: b.cursor, frame: b.localFrame().multiply(new Matrix4().makeTranslation(...pivot)),
+  })
+  let arm: [Joint, Joint] | undefined
   for (const side of [-1, 1]) {
     const knee: XYZ = [side * .116, seated ? .502 : h * .284, seated ? .386 : .026 - side * handed * .044]
     const step = (seated ? .37 : .014) - side * handed * (.064 + .012 * (version % 4))
@@ -84,18 +88,25 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
     }
     const grip: XYZ = [hand[0] - side * .013, hand[1] + (pose === 'listen' ? -.097 :
       pose === 'bid' && side === handed ? .098 : -.024), hand[2] + (pose === 'listen' ? .034 : .1)]
-    b.tube([side * (broad - .017), shoulder - .063, lean],
+    const upper = b.cursor
+    const socket: XYZ = [side * (broad - .017), shoulder - .063, lean]
+    b.tube(socket,
       [elbow[0], elbow[1] - .037, elbow[2]], .088, coat, .067, 6)
+    const sleeve = pose === 'bid' && side === handed ? joint(upper, socket) : undefined
+    const lower = b.cursor
     b.tube([elbow[0], elbow[1], elbow[2] - .039], hand, .077, shade(coat, .91), .049, 6)
     const cuff = (f: number): XYZ => [hand[0] + (elbow[0] - hand[0]) * f, hand[1] + (elbow[1] - hand[1]) * f,
       hand[2] + (elbow[2] - hand[2]) * f]
     b.tube(cuff(.179), cuff(-.028), .059, shade(coat, .702), .054, 5)
     b.tube(hand, grip, .047, face, .033, 5)
+    // 两段袖管略有搭接，关节取搭接中心。袖口与手掌随前臂整体转动。
+    if (sleeve) arm = [sleeve, joint(lower, [elbow[0], elbow[1] - .0185, elbow[2] - .0195])]
   }
   if (pose === 'offer') {
     b.box(0, 1.127, .452, .374, .106, .176, version % 2 ? 0xc6a982 : 0xb3a589)
     for (const x of [-.109, .109]) b.box(x, 1.127, .452, .014, .111, .183, 0x775335)
   }
+  const torso = b.cursor
   cut(b, [[hip - (seated ? .084 : version % 2 ? .19 : .084), .215, .147, .006],
     [hip + .158, .166, .125, lean * .34], [shoulder - .079, broad + .031, .133, lean],
     [shoulder + .028, .134, .084, lean]], coat)
@@ -115,6 +126,7 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
   const collar = shoulder + .016
   b.at(0, collar, lean + .021, (version % 4 - 1.5) * .166, () => {
     cut(b, [[-.031, .139, .119, -.008], [.063, .093, .092, .004]], shade(cap, .78))
+    const head = b.cursor
     cut(b, [[.051, .059, .077, .044], [.127, .093, .106, .019], [.216, .083, .099, .012]], face)
     for (const s of [-1, 1]) {
       b.face([[0, .163, .12], [s * .021, .112, .126], [0, .11, .154]], shade(face, s > 0 ? .88 : 1.04))
@@ -131,6 +143,9 @@ export function resident(b: Batch, version: number, pose: Posture = 'listen') {
     if (version % 3 === 0) b.box(0, .187, .116, .188, .017, .116, shade(cap, .76), .113)
     if (version % 3 === 1) b.face([[-.101, .226, -.038], [.102, .226, -.048], [.066, -.02, -.159]], cap)
     if (version % 3 === 2) cut(b, [[.179, .107, .119, .005], [.21, .107, .119, .005]], shade(cap, .74))
+    if (b instanceof ResidentBatch) {
+      b.people.push({version, pose, arm, torso, head: joint(head, [0, .052, .023])})
+    }
   })
   if (seated) {
     b.box(0, .422, 0, .445, .056, .374, 0x795540)

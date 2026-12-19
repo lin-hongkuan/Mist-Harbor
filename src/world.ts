@@ -103,7 +103,7 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
   const paths=createPaths(scene)
   await checkpoint((en ? 'Setting up the fish market and courtyards' : '布置鱼市和庭院'))
   createWaterworks(scene)
-  createLife(scene)
+  const streetLife=createLife(scene)
   await checkpoint((en ? 'Building the harbor town' : '建造港镇'))
   const buildings=createBuildings(scene)
   await checkpoint((en ? 'Setting up piers and berths' : '布置码头与泊位'))
@@ -198,6 +198,8 @@ export async function createWorld(canvas:HTMLCanvasElement,film:Replay,dirty:()=
       else occupants[i].set(0,-100,0)
     }
     walk.nearby=residents(frame.time,camera.view.position,camera.mode==='walk'?walk.body.position:undefined,walk.reply)
+    streetLife(frame.time,camera.view.position)
+    docks.workers(frame.time,camera.view.position)
     trees(camera.view)
     paths(camera.view)
     buildings.update(camera.view,camera.target,frame,film)

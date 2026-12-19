@@ -1,4 +1,4 @@
-import type { Scene } from 'three'
+import { ResidentBatch } from '../life/residentMotion.ts'
 import type { XYZ } from '../atlas.ts'
 import { Batch } from '../paint.ts'
 import { bin, creel } from '../life/goods.ts'
@@ -124,8 +124,8 @@ function ribs(b:Batch) {
 
 function shadeTimber(v:number) { return [0x78583e,0x654b37,0x7d6049,0x957156][v%4] }
 
-export function shipyard(scene:Scene) {
-  const yard=new Batch(707)
+export function shipyard() {
+  const yard=new ResidentBatch(707)
   // Coordinates are on the two dry shoulders of the marine railway and the
   // salt-loading hardstand. The ninety-degree slew keeps the hook off the street.
   yard.at(-331.94,3.214,-75.85,-1.501,()=>crane(yard,13.8,7.49,-.232,0x704436))
@@ -140,7 +140,7 @@ export function shipyard(scene:Scene) {
   yard.at(-239.794,3.187,-86.778,.11,()=>barrels(yard,5))
   yard.at(-208.57,3.189,-85.06,.286,()=>barrels(yard,3))
   yard.at(-257.83,3.238,-87.51,.316,()=>resident(yard,5,'listen'))
-  scene.add(yard.mesh('Marine railway and salt loaders'))
+  return yard
 }
 
 /** Cargo at the landing only. The covered auction hall and the net courtyards

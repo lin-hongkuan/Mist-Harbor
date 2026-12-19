@@ -10,9 +10,11 @@ import { fleet } from './waterfront/fleet.ts'
 export function createWaterfront(scene: Scene) {
   const mark=channelMark(), derrick=saltDerrick(), shoe=gaugeFloat()
   scene.add(pier('wharf'),pier('hospital_dock'),works(),lockWalls(),mark.body,derrick.spar,shoe)
-  fleet(scene,westernQuays(scene))
+  const {posts,workers}=westernQuays(scene)
+  fleet(scene,posts)
   const moor=lines(scene)
   return {
+    workers,
     update(frame: Frame,boat: Object3D) {
       const {items,time}=frame
       const launch=items.evac_boat

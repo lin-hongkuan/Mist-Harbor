@@ -51,7 +51,7 @@ export function fishHall(b: Batch, p: Parcel) {
             b.at(x, k * .273, -.143 + .109 * b.rng(), .2 * b.rng(), () => bin(b, k === n - 1, .271))
           }
         }
-        b.at(-2.61, 0, .302, -2.04, () => resident(b, 5 + side, 'listen'))
+        b.at(-2.45, 0, .61, -2.04, () => resident(b, 5 + side, 'listen'))
         b.at(-6.411, 0, .77, -.101, () => creel(b, .329, true))
       } else {
         const aisle = p.width / 2 - 1.91
@@ -67,7 +67,7 @@ export function fishHall(b: Batch, p: Parcel) {
           })
         }
         b.at(-3.341, 0, .774, 3.43, () => resident(b, side > 0 ? 3 : 7, 'sort'))
-        b.at(2.862, 0, .81, Math.PI - .096, () => resident(b, side > 0 ? 6 : 11, 'offer'))
+        b.at(2.862, 0, .944, Math.PI - .096, () => resident(b, side > 0 ? 6 : 11, 'offer'))
         b.at(7.3, 0, .82, -.02, () => bin(b, false, .384))
         b.at(-7.41, 0, .797, .181, () => creel(b, .264))
       }

@@ -65,7 +65,7 @@ function fishmonger(b:Batch) {
   ledge(b,3.254,1.256)
   b.at(-1.131,0,.581,-.35,()=>barrel(b,.82))
   b.at(-1.131,.824,.581,-.19,()=>bin(b,true,.153))
-  b.at(.286,0,.733,-.36,()=>resident(b,3,'sort'))
+  b.at(.444,0,.747,-.36,()=>resident(b,3,'sort'))
   b.at(-.304,0,.862,.15,()=>{
     barrel(b,.683)
     b.at(0,.683,0,.024,()=>bin(b,true,.242))
@@ -146,7 +146,7 @@ export function lanes(row:(x:number)=>Batch) {
   }
   // 两车平行于街沿停放，避开 51 号店前的台阶和转角的旗杆。
   at(-183.21,88.55,-1.162,cart)
-  at(-181.86,88.04,-1.17,b=>resident(b,6,'offer'))
+  at(-181.86,88.04,-1.17,b=>b.at(0,.027,0,0,()=>resident(b,6,'offer')))
   at(-195.71,94.15,1.95,b=>resident(b,9,'bid'))
   at(-194.32,93.59,-1.19,b=>resident(b,10))
   at(-190.77,113.51,1.93,b=>resident(b,1,'offer'))

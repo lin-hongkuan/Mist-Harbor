@@ -232,6 +232,7 @@ export class Batch {
   private seed = 3417
   constructor(seed = 3417) { this.seed=seed }
   get cursor(){return this.positions.length}
+  localFrame(){return this.matrix.clone()}
   // Bend the normals within one crown towards a common rounded shell.
   // Keep the winding of each double-sided leaf for back-face lighting.
   softenCrown(start:number,center:XYZ,strength:number) {

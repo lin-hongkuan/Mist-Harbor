@@ -75,7 +75,7 @@ function flagstones(b:Batch) {
   })
 }
 
-function marketStand(b:Batch,cloth:number,version:number) {
+function marketStand(b:Batch,cloth:number,version:number,foot=.023) {
   for(const x of [-1,0,1])b.contact(1.36,x,1.33)
   awning(b,3.313,2.099,cloth,true)
   b.box(0,.865,1.533,2.758,.093,.842,oak)
@@ -89,7 +89,7 @@ function marketStand(b:Batch,cloth:number,version:number) {
     if(x<0)creel(b,.274,true)
     else bin(b,true,.18)
   })
-  b.at(-.521,.023,.629,.32,()=>resident(b,version,'offer'))
+  b.at(-.521,foot,.629,.32,()=>resident(b,version,'offer'))
   b.at(.886,0,.347,-.14,()=>creel(b,.339))
 }
 
@@ -166,9 +166,9 @@ function quayTrade(b:Batch,west:boolean) {
     b.box(s*(half-.073),.015,0,.162,.316,3.447,old)
   }
   if(west) {
-    b.at(-3.811,.101,-1.481,.017,()=>marketStand(b,0xad5c33,13))
-    b.at(-.344,.101,-1.485,-.024,()=>marketStand(b,0x356565,15))
-    b.at(-.983,.102,1.287,2.72,()=>resident(b,4,'listen'))
+    b.at(-3.811,.101,-1.481,.017,()=>marketStand(b,0xad5c33,13,.008))
+    b.at(-.344,.101,-1.485,-.024,()=>marketStand(b,0x356565,15,.008))
+    b.at(-2.133,.102,-.013,2.169,()=>resident(b,4,'listen'))
     b.at(4.914,.097,-.44,-1.164,()=>cart(b))
   } else {
     b.at(3.818,.1,.33,-1.823,()=>resident(b,5,'sort'))

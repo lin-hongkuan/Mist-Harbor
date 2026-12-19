@@ -1,5 +1,4 @@
 import type { Scene } from 'three'
-import { Batch } from './paint.ts'
 import { site } from './site.ts'
 import { terrainHeight } from './terrain.ts'
 import { streetTrees } from './life/arbors.ts'
@@ -10,17 +9,17 @@ import { allotment, clothes } from './life/gardens.ts'
 import { bin, creel } from './life/goods.ts'
 import { fishHall } from './life/market.ts'
 import { resident } from './life/residents.ts'
+import { residentGroup, ResidentBatch } from './life/residentMotion.ts'
 import { westVillage } from './life/westVillage.ts'
 
-/** Static, west of the story. All poses are baked into scenery at construction;
- * the cast, soundtrack and timeline never receive a second set of actors. */
-export function createLife(scene: Scene): void {
-  const rows = new Map<number, Batch>()
+/** 街景居民仍在原有地块中合批，动作只跟随回放，不加入剧情角色。 */
+export function createLife(scene: Scene) {
+  const rows = new Map<number, ResidentBatch>()
   function row(x: number) {
     const key = Math.floor(-x / 64)
     let b = rows.get(key)
     if (!b) {
-      b = new Batch(991 + key * 191)
+      b = new ResidentBatch(991 + key * 191)
       rows.set(key, b)
     }
     return b
@@ -64,13 +63,16 @@ export function createLife(scene: Scene): void {
         bin(b, false, .284)
         b.at(.023, .284, -.022, .076, () => bin(b, true, .192))
         b.at(.683, 0, -.032, .214, () => creel(b, .23))
-      } else if (seat) resident(b, i, 'sit')
+      } else if (seat) b.at(0, 0, -.11, 0, () => resident(b, i, 'sit'))
       else creel(b, .31, true)
     })
   }
   streetTrees(row)
   civic(row)
   lanes(row)
-  for (const [key, geometry] of rows) scene.add(geometry.mesh('Saltport · street life ' + key))
+  const crowd=residentGroup(scene)
+  for (const [key, row] of rows) crowd.add(row,'Saltport · street life ' + key)
+  rows.clear()
   westVillage(scene)
+  return crowd.update
 }

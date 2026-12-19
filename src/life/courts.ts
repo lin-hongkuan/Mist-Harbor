@@ -169,7 +169,7 @@ export function court(b: Batch, name: string, [a, next, opposite]: XZ[]) {
       yardBasket(-6.334, 2.431, -.17, .379, true)
       yardBasket(2.933, 1.782, .044, .376)
       at(2.071, -.653, .07, () => bin(b, false, .383))
-      local(2.307, .525, 1.053, 2, 'mend')
+      local(2.854, -.11, 1.053, 2, 'mend')
       local(-3.353, -1.867, 3.02, 7, 'sort')
       break
     case '鱼市':
@@ -177,10 +177,7 @@ export function court(b: Batch, name: string, [a, next, opposite]: XZ[]) {
       at(4.48, -1.525, Math.PI / 2 + .033, cart)
       yardBasket(3.19, -1.46, .094, .313, true)
       local(7.53, -1.52, 1.353, 10, 'listen')
-      at(8.67, -1.65, -1.661, () => {
-        resident(b, 1, 'offer')
-        b.at(0, 1.065, .498, 0, () => bin(b, true, .142))
-      })
+      local(8.67, -1.65, -1.661, 1, 'offer')
       local(-3.94, -.86, -.562, 8, 'listen')
       break
     case '钟楼广场':
@@ -205,7 +202,7 @@ export function court(b: Batch, name: string, [a, next, opposite]: XZ[]) {
       at(9.694, 5.675, -.65, board)
       at(8.642, 3.584, .27, rosemary)
       at(-9.017, 6.341, -.11, rosemary)
-      local(8.255, -2.222, 2.148, 12)
+      local(9.369, -2.569, 2.148, 12)
       break
     case '校院':
       at(-8.39, -.931, 1.48, bench)
@@ -230,7 +227,7 @@ export function court(b: Batch, name: string, [a, next, opposite]: XZ[]) {
       at(-.879, -.874, .167, () => cistern(b, true))
       at(3.239, -2.677, -.481, cart)
       at(.808, -.655, .021, () => creel(b, .244))
-      local(.034, .664, -2.814, 2)
+      local(-.159, .59, -2.814, 2)
       break
     case '水塔小院':
       at(-5.33, -2.947, .93, board)

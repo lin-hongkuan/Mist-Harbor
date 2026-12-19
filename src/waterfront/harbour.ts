@@ -5,6 +5,7 @@ import { bankDistance } from '../terrain/channel.ts'
 import { landHeight } from '../terrain/height.ts'
 import { terrainHeight } from '../terrain.ts'
 import { fishCatch, shipyard } from './yard.ts'
+import { ResidentBatch, residentGroup } from '../life/residentMotion.ts'
 import { berth } from './berths.ts'
 import { innerLevel, type XZ, type XYZ } from '../atlas.ts'
 
@@ -356,10 +357,10 @@ function slip(b:Batch,s:Strip) {
 export function westernQuays(scene:Scene) {
   const quays=site.quays.filter(q=>q.polygon.every(p=>p[0]<-85))
   const piers=quays.filter(q=>q.kind==='finger').map(q=>strip(q.polygon))
-  const groups = new Map<string,Batch>(), posts:Landing[]=[]
+  const groups = new Map<string,ResidentBatch>(), posts:Landing[]=[]
   const region=(p:XZ)=>{
     const key=(p[1]<0?'shipyard ':'market ')+Math.floor(-p[0]/68)
-    const b=groups.get(key)??new Batch(51362+groups.size)
+    const b=groups.get(key)??new ResidentBatch(51362+groups.size)
     groups.set(key,b)
     return b
   }
@@ -368,11 +369,11 @@ export function westernQuays(scene:Scene) {
     if(q.kind==='slipway') slip(region(q.polygon[0]),strip(q.polygon))
   }
   piers.forEach((s,i)=>finger(region(s.p),s,posts,i))
+  const crew=residentGroup(scene)
   for(const [name,b] of groups) {
-    const mesh=b.mesh('Working quay · '+name)
+    const mesh=crew.add(b,'Working quay · '+name)
     mesh.matrixAutoUpdate=false
-    scene.add(mesh)
   }
-  shipyard(scene)
-  return posts
+  crew.add(shipyard(),'Marine railway and salt loaders')
+  return {posts,workers:crew.update}
 }
